@@ -8,4 +8,4 @@ Esta pasta tem a mesma estrutura da pasta do jogo (onde fica o azimuth.exe).
 4. Abra o jogo e va em Inicio > MODS.
 
 O DINPUT8.dll (FH3 Mod Platform) e obrigatorio para os outros mods.
-Mais informacoes: https://github.com/Vinicius-96/fh3-mods-ptbr
+Mais informacoes: https://github.com/Vinicius-96/Forza-Horizon-3-Mods-Pack

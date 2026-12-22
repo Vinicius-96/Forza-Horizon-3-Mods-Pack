@@ -1,6 +1,6 @@
 <div align="center">
 
-# Forza Horizon 3 — Mods Pack
+# Forza Horizon 3 - Mods Pack
 
 **Mods em português para o Forza Horizon 3 no PC (Azimuth)**
 
@@ -170,7 +170,7 @@ Coloque o arquivo `DINPUT8.dll` no diretório principal do jogo, ao lado do `azi
 ## Estrutura do repositório
 
 ```
-fh3-mods-ptbr/
+Forza-Horizon-3-Mods-Pack/
 ├── README.md                        ← esta página
 ├── pronto-para-usar/                ← DLLs prontas, na estrutura da pasta do jogo
 │   ├── LEIA-ME.txt
