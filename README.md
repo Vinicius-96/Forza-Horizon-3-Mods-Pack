@@ -56,6 +56,12 @@ Os mods não dependem um do outro: instale só os que quiser, sempre com o `DINP
 
 ### 1. Dev Menu
 
+
+
+https://github.com/user-attachments/assets/a0d8cf03-afb5-4af7-986e-f4652263895d
+
+
+
 - **Arquivo:** `DesbloqueioMenus.dll`
 - **Versão:** 1.26.1
 - **Linguagem:** C++20, com ferramentas de apoio em Perl e PowerShell.
@@ -96,6 +102,20 @@ jogo. Elas passam a valer na próxima vez que o jogo for aberto.
 ---
 
 ### 2. Aprimoramento Avançado (Enhanced Tuning)
+
+
+
+https://github.com/user-attachments/assets/374b9fac-4023-4177-9766-21a0195bdb26
+
+
+
+https://github.com/user-attachments/assets/488f2264-472d-46a4-9736-50bc7015460b
+
+
+
+https://github.com/user-attachments/assets/6c19ab58-0a84-414d-bd71-630b42601353
+
+
 
 - **Arquivo:** `EnhancedTuning.dll`
 - **Versão:** 0.12.0
