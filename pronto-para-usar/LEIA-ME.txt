@@ -1,0 +1,11 @@
+FORZA HORIZON 3 - MODS PACK
+
+Esta pasta tem a mesma estrutura da pasta do jogo (onde fica o azimuth.exe).
+
+1. Feche o jogo.
+2. Copie o DINPUT8.dll para a pasta do jogo, ao lado do azimuth.exe.
+3. Copie a pasta fh3-mods para a pasta do jogo (ou so as DLLs que quiser para dentro dela).
+4. Abra o jogo e va em Inicio > MODS.
+
+O DINPUT8.dll (FH3 Mod Platform) e obrigatorio para os outros mods.
+Mais informacoes: https://github.com/Vinicius-96/fh3-mods-ptbr

@@ -1,0 +1,10 @@
+# build
+build/
+*.o
+*.obj
+# NUNCA versionar nem distribuir arquivos do jogo (cópias usadas na análise)
+research/*.exe
+research/*.slt
+research/*.asm
+# arquivos que o mod cria em tempo de execução
+dist/fh3-mods/tunes.ini
