@@ -1232,8 +1232,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
     wx_load();
     fx_load_original();   // limites da chuva do clima, na memória (fx_arquivo.h)
     // 1.26.0: monta, a partir do jogo, o que os apply_* entregam (menos de 1 s; nada vai junto do mod)
-    g_media = gerador::pasta_media_do_jogo();
-    if (g_media.empty()) say("gerador: não achei a pasta media do jogo ao lado do executável; Golias, minimapa e mapa ficam como no jogo");
+    g_media = gerador::pasta_media_do_jogo(g_api ? g_api->game_dir : nullptr);   // 1.26.1: pasta do jogo da plataforma
+    if (g_media.empty()) say("gerador: não achei a pasta media do jogo; Golias, minimapa e mapa ficam como no jogo");
     else {
         const DWORD t0 = GetTickCount();
         gerador::montar_dados(g_media, g_dados, [](const std::string& s) { say("gerador: %s", s.c_str()); });

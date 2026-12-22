@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(fh3_desbloqueio_menus VERSION 1.26.0 LANGUAGES CXX)
+project(fh3_desbloqueio_menus VERSION 1.26.1 LANGUAGES CXX)
 
 # Desbloqueio de Menus para FH3: compila com llvm-mingw (x86_64-w64-mingw32-clang++), igual ao FH3 Mod Platform.
 set(CMAKE_CXX_STANDARD 20)

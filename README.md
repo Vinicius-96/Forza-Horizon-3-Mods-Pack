@@ -20,7 +20,7 @@
 
 | Mod | Arquivo | Versão | O que faz | Licença |
 |---|---|---|---|---|
-| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.0 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
+| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.1 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
 | [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.0 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
 | [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.0 | o carregador de mods, com quatro correções | MIT |
 
@@ -57,7 +57,7 @@ Os mods não dependem um do outro: instale só os que quiser, sempre com o `DINP
 ### 1. Dev Menu
 
 - **Arquivo:** `DesbloqueioMenus.dll`
-- **Versão:** 1.26.0
+- **Versão:** 1.26.1
 - **Linguagem:** C++20, com ferramentas de apoio em Perl e PowerShell.
 - **Licença:** GPL-3.0.
 - **Desenvolvimento:** Claude Code e OpenAI Codex.

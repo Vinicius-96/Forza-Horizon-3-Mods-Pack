@@ -263,8 +263,14 @@ private:
     unsigned u16(size_t o) const { return unsigned(d_[o]) | (unsigned(d_[o + 1]) << 8); }
 };
 
-// Pasta media do jogo: ao lado do executável do jogo (Mount\forza_..._final.exe -> Mount\media).
-inline std::wstring pasta_media_do_jogo() {
+// Pasta media do jogo. 1.26.1: primeiro a pasta Mount que a Mod Platform informa (game_dir): quem inicia o jogo por
+// outro executável (ex.: azimuth.exe fora da Mount) não tem a media ao lado do exe. Depois, ao lado do executável.
+inline std::wstring pasta_media_do_jogo(const wchar_t* mount = nullptr) {
+    if (mount && *mount) {
+        const std::wstring m = std::wstring(mount) + L"\\media";
+        const DWORD am = GetFileAttributesW(m.c_str());
+        if (am != INVALID_FILE_ATTRIBUTES && (am & FILE_ATTRIBUTE_DIRECTORY)) return m;
+    }
     wchar_t exe[MAX_PATH * 2] = {};
     const DWORD n = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
     if (!n || n >= std::size(exe)) return {};
