@@ -90,6 +90,18 @@ https://github.com/user-attachments/assets/99968f12-d6fc-49c8-ba2b-82701da3cacb
 
 
 
+https://github.com/user-attachments/assets/13702399-814d-4b6e-b08b-ec57536c8cfc
+
+
+
+https://github.com/user-attachments/assets/1e9e748f-4695-4a48-869f-c8e8c01aedda
+
+
+
+
+
+
+
 
 
 - **Arquivo:** `DesbloqueioMenus.dll`
