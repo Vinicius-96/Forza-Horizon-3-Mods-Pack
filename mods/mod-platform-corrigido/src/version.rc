@@ -16,10 +16,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Trinculo54"
             VALUE "FileDescription",  "FH3 Mod Platform (loads fh3-mods\\*.dll; forwards D3DCompiler and DirectWrite to System32)"
+            VALUE "Comments",         "Modified build of Levilente/FH3_ModPlatform 1.5.0 (MIT); changes in CORRECOES-PTBR.md"
             VALUE "FileVersion",      PLATFORM_VERSION_STR
             VALUE "InternalName",     "FH3 Mod Platform"
             VALUE "LegalCopyright",   "MIT License"
-            VALUE "OriginalFilename", "d3dcompiler_47.dll"
+            VALUE "OriginalFilename", "DINPUT8.dll"
             VALUE "ProductName",      "FH3 Mod Platform"
             VALUE "ProductVersion",   PLATFORM_VERSION_STR
         END

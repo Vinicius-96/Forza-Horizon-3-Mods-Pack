@@ -20,9 +20,9 @@
 
 | Mod | Arquivo | Versão | O que faz | Licença |
 |---|---|---|---|---|
-| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.2 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
+| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.28.2 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário, tráfego e árvores quebráveis | GPL-3.0 |
 | [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.0 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
-| [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.1 | o carregador de mods, com cinco correções | MIT |
+| [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.2 | o carregador de mods, com oito correções | MIT |
 | [**Sistema Nitro**](#4-sistema-nitro-nitrosystem-ii-modificado) | `NitroSystemII.dll` | 1.1.0-rc3 | nitro comprado na oficina, com tanque, chamas e medidor no velocímetro (versão modificada do NitroSystem II) | MIT |
 
 ## Requisitos
@@ -53,22 +53,19 @@ Pasta do jogo/
 Os mods não dependem um do outro: instale só os que quiser, sempre com o `DINPUT8.dll`.
 
 > [!WARNING]
-> **Erro "Imagem Incorreta" (status 0xc0e90002) ao abrir o jogo?**
+> **Erro "Imagem Incorreta" (status 0xc0e90002) ao abrir o jogo, ou um mod que não aparece?**
 >
-> Em alguns casos, o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11 bloqueia o
-> `DINPUT8.dll`, porque mods da comunidade não têm assinatura digital paga. Os arquivos não estão corrompidos, e o
-> bloqueio pode ser passageiro.
+> O **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11 pode recusar uma DLL sem assinatura digital
+> que ele ainda não conhece. O arquivo não está corrompido. **Não desligue a proteção.** O que fazer:
 >
-> **Para resolver, é só desligar o Controle Inteligente de Aplicativos e ligar de novo:**
+> 1. Confira se o arquivo é o deste repositório: os SHA-256 estão em [`SHA256SUMS.txt`](pronto-para-usar/SHA256SUMS.txt).
+> 2. Espere e tente de novo mais tarde com o **mesmo** arquivo. A resposta vem da nuvem da Microsoft e pode mudar em
+>    minutos; não há prazo garantido.
+> 3. Se o jogo abre mas um mod falta, a plataforma avisa qual foi e por quê. Os outros mods continuam funcionando.
+> 4. Se o `DINPUT8.dll` for recusado, o jogo não abre. Volte para a versão anterior dele, que o Windows já aceitava, ou
+>    tire o arquivo da pasta para jogar sem mods.
 >
-> 1. Abra **Segurança do Windows > Controle de aplicativos e navegador > Configurações do Controle Inteligente de
->    Aplicativos**.
-> 2. Mude para **Desativado** e depois volte para **Ativado**.
-> 3. Abra o jogo de novo.
->
-> Se o erro continuar, deixe o recurso desativado. Atenção: em algumas versões do Windows 11, depois de desativado, o
-> recurso só pode ser ligado de novo reinstalando o Windows. O antivírus (Microsoft Defender) continua funcionando
-> normalmente.
+> A solução definitiva é a assinatura digital por uma autoridade confiável, que este projeto ainda não tem.
 
 ---
 
@@ -109,7 +106,7 @@ https://github.com/user-attachments/assets/1e9e748f-4695-4a48-869f-c8e8c01aedda
 
 
 - **Arquivo:** `DesbloqueioMenus.dll`
-- **Versão:** 1.26.2
+- **Versão:** 1.28.2
 - **Linguagem:** C++20, com ferramentas de apoio em Perl e PowerShell.
 - **Licença:** GPL-3.0.
 - **Desenvolvimento:** Claude Code e OpenAI Codex.
@@ -128,6 +125,7 @@ https://github.com/user-attachments/assets/1e9e748f-4695-4a48-869f-c8e8c01aedda
 - Sistema de controle de clima e horário.
 - Opção para ativar e desativar o tráfego.
 - Modo fantasma nas áreas de drift e de velocidade.
+- Árvores quebráveis: todas quebram na batida, caem em três partes e custam só 3% da velocidade.
 
 **Como utilizar:**
 
@@ -212,7 +210,7 @@ Coloque o arquivo `EnhancedTuning.dll` na pasta `fh3-mods`.
 ### 3. FH3 Mod Platform — Versão corrigida
 
 - **Arquivo:** `DINPUT8.dll`
-- **Versão:** 1.5.1 (baseada na 1.5.0)
+- **Versão:** 1.5.2 (baseada na 1.5.0)
 - **Linguagem:** C++ e C.
 - **Licença:** MIT.
 - **Autor original:** [Levilente](https://github.com/Levilente/FH3_ModPlatform), baseado no
@@ -231,6 +229,9 @@ Coloque o arquivo `EnhancedTuning.dll` na pasta `fh3-mods`.
 - Correção das peças de mods que permaneciam vinculadas a veículos vendidos.
 - Correção do título da janela de venda que permanecia indevidamente em outras janelas.
 - Correção do pagamento de créditos antes da conclusão da venda do veículo.
+- Correção dos arquivos de um mod que não abriu: eles continuavam no jogo e só eram apagados durante o carregamento.
+- Aviso ao abrir o jogo quando um mod não pôde ser carregado, com o nome e o motivo.
+- Novas tentativas ao gravar um arquivo que está em uso por um instante.
 
 **Instalação:**
 
@@ -301,7 +302,7 @@ Forza-Horizon-3-Mods-Pack/
     │   ├── src/  include/  tests/
     │   ├── docs/                    ←   documentação técnica
     │   └── tools/                   ←   scripts de pesquisa
-    ├── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.1 corrigido (C++ e C, MIT)
+    ├── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.2 corrigido (C++ e C, MIT)
     │   ├── src/  include/
     │   ├── third_party/             ←   MinHook e SQLite
     │   └── docs/

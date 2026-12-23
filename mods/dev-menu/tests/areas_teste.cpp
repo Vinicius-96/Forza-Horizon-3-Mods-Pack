@@ -46,8 +46,8 @@ template <int A> void o_start(void* c, void* e) { *(void**)((char*)c + areas::kC
 template <int A> void o_end(void* c, void*) { *(void**)((char*)c + areas::kCarOffset[A]) = nullptr; ((char*)c)[areas::kActiveOffset[A]] = 0; }
 template <int A> void o_abort(void* c, void* x) { if (((char*)c)[areas::kActiveOffset[A]]) areas::end_detour<A>(c, x); }
 template <int A> void o_rewind(void* c, void* x) { if (((char*)c)[areas::kActiveOffset[A]] != ((char*)c)[areas::kActiveOffset[A] + 1]) areas::end_detour<A>(c, x); }
-static void o_update(char* col) { ((void (*)(void*))(B + 0x18B94C0))(col); }
-static void frame(Car& c, int n = 1) { while (n--) areas::collidable_update_detour(c.col); }
+static void o_update(char* col, float) { ((void (*)(void*))(B + 0x18B94C0))(col); }
+static void frame(Car& c, int n = 1) { while (n--) areas::collidable_update_detour(c.col, 0.0166f); }
 static int g_ev[6];
 static void drive(Car& c, float from, float to) { for (float z = from; from < to ? z <= to : z >= to; z += from < to ? 5 : -5) { c.pos(0, z); frame(c); } }
 

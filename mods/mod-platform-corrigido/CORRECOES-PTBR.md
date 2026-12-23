@@ -1,6 +1,6 @@
-# Correções desta versão (FH3 Mod Platform 1.5.1 corrigido)
+# Correções desta versão (FH3 Mod Platform 1.5.2 corrigido)
 
-Esta pasta é o **FH3 Mod Platform 1.5.0** com cinco correções, numerada como **1.5.1**.
+Esta pasta é o **FH3 Mod Platform 1.5.0** com oito correções, numerada como **1.5.2**.
 
 - **FH3 Mod Platform:** de **Levilente**, [github.com/Levilente/FH3_ModPlatform](https://github.com/Levilente/FH3_ModPlatform).
 - **Base:** é um fork do **FH2 Mod Platform**, de **Trinculo54**,
@@ -52,6 +52,22 @@ Quando um mod mudava o valor de uma linha de dentro do retorno de outra linha (p
 clima do Dev Menu, ou um período do dia que muda a hora), o valor era guardado, mas a tela continuava mostrando o antigo
 até a página ser aberta de novo. O próximo toque nessa linha partia do valor antigo e o gravava de volta. Agora as linhas
 mudadas durante o retorno são avisadas à tela logo depois dele, e o valor novo aparece na hora.
+
+### 6. Arquivos de um mod que não abriu continuavam no jogo (`src/platform.cpp`, `src/files.cpp`, `src/absent_mods.hpp`)
+
+Quando um mod não era carregado (desligado, apagado ou recusado pelo Windows), os arquivos que ele tinha posto na
+`mediaoverride` ainda eram lidos pelo jogo e só eram apagados uns 15 s depois, no meio do carregamento. Agora saem antes
+de o jogo ler qualquer coisa.
+
+### 7. O jogador não era avisado (`src/platform.cpp`, `src/load_errors.hpp`)
+
+Se um mod não abre, uma janela diz qual e por quê (por exemplo, recusado pelo Controle Inteligente de Aplicativos), e o
+`platform.log` explica o erro. Para desligar o aviso: `[notice] LoadFailures=0` em `fh3-mods\platform.ini`.
+
+### 8. Falha momentânea ao gravar arquivos (`src/files.cpp`)
+
+Um arquivo em uso por um instante (antivírus, indexador) fazia a gravação falhar com erro 5. Agora há novas tentativas por
+um tempo curto e, se não der, o erro verdadeiro vai para o registro.
 
 ## O que não mudou
 

@@ -123,6 +123,13 @@ void write_session_status() {
             head += std::string(first ? "" : ",") + "\r\n    " + json(m.name) + ": " + json(m.version);
             first = false;
         }
+        head += std::string(first ? "}" : "\r\n  }") + ",\r\n  \"failed\": {";   // (fix 12) turned on, but not running, and why
+        first = true;
+        for (const ModEntry& m : mod_entries()) {
+            if (!m.enabled || m.problem.empty()) continue;
+            head += std::string(first ? "" : ",") + "\r\n    " + json(narrow(m.dll)) + ": " + json(m.problem);
+            first = false;
+        }
         head += std::string(first ? "}" : "\r\n  }") + ",\r\n  \"pipe\": " + json(g_pipe) + ",\r\n";
     }
     // the crash handler's copy first

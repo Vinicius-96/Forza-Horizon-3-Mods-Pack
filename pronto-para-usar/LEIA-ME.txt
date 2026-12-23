@@ -13,11 +13,8 @@ ERRO "Imagem Incorreta" (0xc0e90002) ao abrir o jogo:
 Em alguns casos, o Controle Inteligente de Aplicativos (Smart App Control) do
 Windows 11 bloqueia o DINPUT8.dll, porque mods da comunidade nao tem assinatura
 digital paga. Os arquivos nao estao corrompidos, e o bloqueio pode ser passageiro.
-Para resolver, e so desligar o recurso e ligar de novo:
-1. Abra Seguranca do Windows > Controle de aplicativos e navegador >
-   Configuracoes do Controle Inteligente de Aplicativos.
-2. Mude para Desativado e depois volte para Ativado.
-3. Abra o jogo de novo.
-Se o erro continuar, deixe o recurso desativado. Atencao: em algumas versoes do
-Windows 11 ele so volta a ser ligado reinstalando o Windows.
+NAO desligue a protecao. Espere e tente de novo mais tarde com o MESMO arquivo: a
+resposta vem da nuvem da Microsoft e pode mudar (nao ha prazo garantido). Se
+precisar jogar agora, volte para a versao anterior do DINPUT8.dll ou tire-o da pasta
+para jogar sem mods. Se o jogo abre mas falta um mod, a plataforma diz qual e por que.
 Mais informacoes: https://github.com/Vinicius-96/Forza-Horizon-3-Mods-Pack

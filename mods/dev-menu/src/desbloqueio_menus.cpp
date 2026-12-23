@@ -15,6 +15,7 @@
 #include "gerador/gerador.h"
 #include "clima_calc.h"       // 1.21.0: seção Clima e Horário
 #include "areas_colisao.h"    // 1.23.0: sem colisão nas áreas de drift e de velocidade
+#include "arvores.h"          // 1.27.0: árvores quebráveis
 #include "fx_biblioteca.h"     // 1.24.0: biblioteca de efeitos (limites da chuva do clima)
 
 #include <windows.h>
@@ -254,6 +255,7 @@ void apply_traffic_live() {
 }
 
 void install_areas(char* game);   // definida mais abaixo
+void install_trees(char* game);
 
 void install_traffic(char* game) {
     if (std::memcmp(game + kDensParseRva, kDensParseBytes, sizeof kDensParseBytes) != 0) {
@@ -725,6 +727,7 @@ DWORD WINAPI install(LPVOID) {
     install_gantry(game);
     install_traffic(game);
     install_areas(game);
+    install_trees(game);
     install_weather(game);
     for (const Guard& g : kSites) {
         if (std::memcmp(game + g.rva, g.b, sizeof g.b) != 0) {
@@ -806,6 +809,116 @@ void install_areas(char* game) {
     say("áreas de drift e de velocidade: pronto (modo fantasma %s)", areas::g_on ? "ativado" : "desativado");
 }
 
+// 1.27.0: árvores quebráveis (arvores.h)
+trees::Car trees_car(const char* body) {
+    const auto v = [body](int at) { trees::Vec3 r; std::memcpy(&r, body + at, sizeof r); return r; };
+    trees::Car c{v(0x30), v(0x10), v(0x70), v(0x80), v(0x90)};
+    if (body[0x158] == 1)
+        trees::car_box(*reinterpret_cast<const char* const*>(body + 0x170), reinterpret_cast<trees::FarthestFn>(trees::g_base + trees::kFarthest), &c.lo, &c.hi);
+    return c;
+}
+void trees_contact_hook(FH3Context* c, void*) {
+    if (!uint8_t(c->rax) || c->rdi || !trees::g_on.load(std::memory_order_relaxed)) return;   // sem contato, ou contra outro corpo
+    const char* const tri = *reinterpret_cast<const char**>(c->rbp + 0x210);
+    if (tri[0] != 3) return;
+    const uint32_t surface = *reinterpret_cast<const uint32_t*>(tri + 0x60);
+    if (surface < 85 || surface > 90) return;   // TREE_* de surfaceTypes.xml
+    ++trees::g_seen;
+    const float* const v = reinterpret_cast<const float*>(tri + 0x10);
+    const trees::Vec3 mid{(v[0] + v[4] + v[8]) / 3, (v[1] + v[5] + v[9]) / 3, (v[2] + v[6] + v[10]) / 3};
+    char* const body = reinterpret_cast<char*>(c->rsi);
+    if (trees::contact(mid, body[0x158] == 1, trees_car(body), reinterpret_cast<float*>(body + 0x10), reinterpret_cast<float*>(body + 0x20))) c->rax &= ~uint64_t(0xFF);
+}
+
+void trees_upload_hook(FH3Context* c, void*) {   // rbp = grupo, rsi = contexto de vídeo
+    trees::upload_parts(reinterpret_cast<char*>(c->rbp), *reinterpret_cast<char**>(c->rsi + 0x20));
+}
+
+void trees_car_tick(char* car, float dt) {
+    if (trees::g_work.load(std::memory_order_relaxed)) {
+        char* const iface = *reinterpret_cast<char**>(car + areas::kCarBody);
+        if (iface) {
+            char* const body = iface - 0x4B0;
+            const trees::Car c = trees_car(body);
+            trees::tick(car, c, dt, reinterpret_cast<float*>(body + 0x10), reinterpret_cast<float*>(body + 0x20));
+            static std::atomic<int> shown{0};
+            if (shown < 3 && shown.fetch_add(1) < 3)
+                diag("árvores: carro de %.2f x %.2f x %.2f m (frente %.2f, traseira %.2f), quadro de %.1f ms", c.hi.x - c.lo.x, c.hi.y - c.lo.y,
+                     c.hi.z - c.lo.z, c.hi.z, -c.lo.z, dt * 1000);
+        }
+    }
+    static std::atomic<bool> drawn{false};
+    if (!drawn && trees::g_part_draws && !drawn.exchange(true)) say("árvores: o jogo está desenhando os pedaços");
+    if (trees::g_gave_up && trees::g_gave_up.exchange(false))
+        say("árvores: o jogo não desenhou os pedaços (listas %u, desenhos %u, sem constantes %u); elas voltam a cair inteiras", trees::g_uploads.load(), trees::g_part_draws.load(), trees::g_no_consts.load());
+    static std::atomic<uint32_t> said{0}, missed{0};
+    static std::atomic<ULONGLONG> last{0};
+    const ULONGLONG now = GetTickCount64();
+    const uint32_t f = trees::g_fallen, m = trees::g_missed;
+    ULONGLONG t = last;
+    if ((f == said && m == missed) || now - t < 5000 || !last.compare_exchange_strong(t, now)) return;
+    said = f;
+    missed = m;
+    diag("árvores: %u derrubadas; contatos com tronco %u, sem árvore por perto %u; camadas 3D %u, imagens distantes %u (refeitas %u, falhas %u); chão buscado %u vezes (último: %u triângulos); sons %u (índice %d); último tronco sem árvore em (%d, %d, %d)",
+         f, trees::g_seen.load(), m, trees::g_layers3d.load(), trees::g_layers_img.load(), trees::g_made.load(), trees::g_failed.load(), trees::g_lands.load(), trees::g_land_tris.load(),
+         trees::g_played.load(), trees::g_sound_index.load(), trees::g_miss_x.load(), trees::g_miss_y.load(), trees::g_miss_z.load());
+    if (trees::g_splits)
+        diag("árvores: %u partidas em três; modelos divididos %u (recusados %u); listas com pedaços %u, desenhos de pedaço %u, de árvore inteira %u; sem constantes %u",
+             trees::g_splits.load(), trees::g_models.load(), trees::g_models_bad.load(), trees::g_uploads.load(), trees::g_part_draws.load(), trees::g_whole_draws.load(), trees::g_no_consts.load());
+}
+
+// 1.28.0: o desenho dos três pedaços. Sem ele, as árvores caem inteiras.
+void install_tree_parts(char* game) {
+    uint32_t bad = 0;
+    if (!trees::parts_code_ok(game, &bad)) { say("game+0x%X não é o código esperado: as árvores vão cair inteiras, sem se partir", bad); return; }
+    struct { const char* name; uint32_t rva; void* fn; void** orig; } const list[] = {
+        {"árvores: triângulos a desenhar", trees::kRange, reinterpret_cast<void*>(&trees::range_detour), reinterpret_cast<void**>(&trees::g_range)},
+        {"árvores: triângulos a desenhar (sombra)", trees::kRange3, reinterpret_cast<void*>(&trees::range3_detour), reinterpret_cast<void**>(&trees::g_range3)},
+        {"árvores: desenho 1", trees::kDraw1, reinterpret_cast<void*>(&trees::draw1_detour), reinterpret_cast<void**>(&trees::g_draw1)},
+        {"árvores: desenho 2", trees::kDraw2, reinterpret_cast<void*>(&trees::draw2_detour), reinterpret_cast<void**>(&trees::g_draw2)},
+        {"árvores: desenho 3", trees::kDraw3, reinterpret_cast<void*>(&trees::draw3_detour), reinterpret_cast<void**>(&trees::g_draw3)},
+        {"árvores: constantes do cenário", trees::kConsts, reinterpret_cast<void*>(&trees::consts_detour), reinterpret_cast<void**>(&trees::g_make_consts)},
+        {"árvores: leitura de modelo", trees::kLoad, reinterpret_cast<void*>(&trees::load_detour), reinterpret_cast<void**>(&trees::g_load)},
+    };
+    for (const auto& i : list) {
+        FH3Hook* h = g_api->hook_function(g_mod, i.name, game + i.rva, i.fn, i.orig);
+        if (!h || !g_api->enable_hooks(g_mod, h)) { say("%s: não consegui instalar; as árvores vão cair inteiras, sem se partir", i.name); return; }
+    }
+    for (const uint32_t at : {trees::kUploadAll, trees::kUpload}) {
+        FH3Hook* u = g_api->hook_instruction(g_mod, "árvores: lista do quadro", game + at, &trees_upload_hook, nullptr);
+        if (!u || !g_api->enable_hooks(g_mod, u)) { say("árvores: sem a lista do quadro; elas vão cair inteiras, sem se partir"); return; }
+    }
+    trees::g_can_split = true;
+    say("árvores: vão se partir em três");
+}
+
+void install_trees(char* game) {
+    uint32_t bad = 0;
+    if (!trees::code_ok(game, &bad)) {
+        say("game+0x%X não é o código esperado: a opção Árvores quebráveis não vai funcionar", bad);
+        return;
+    }
+    if (!areas::g_collidable_update) { say("árvores: sem a atualização do carro, a opção não vai funcionar"); return; }
+    trees::g_base = game;
+    install_tree_parts(game);
+    // a ordem importa: nada quebra antes de haver quem acompanhe o fim de cada pedaço de cenário
+    FH3Hook* a = g_api->hook_function(g_mod, "árvores: fim de um pedaço de cenário", game + trees::kDestroy,
+                                      reinterpret_cast<void*>(&trees::destroy_detour), reinterpret_cast<void**>(&trees::g_destroy));
+    if (!a || !g_api->enable_hooks(g_mod, a)) { say("árvores: não consegui instalar (fim do cenário); a opção não vai funcionar"); return; }
+    FH3Hook* b = g_api->hook_function(g_mod, "árvores: montagem de um pedaço de cenário", game + trees::kBuild,
+                                      reinterpret_cast<void*>(&trees::build_detour), reinterpret_cast<void**>(&trees::g_build));
+    if (!b || !g_api->enable_hooks(g_mod, b)) { say("árvores: não consegui instalar (montagem do cenário); a opção não vai funcionar"); return; }
+    FH3Hook* m = g_api->hook_function(g_mod, "árvores: chão do mapa", game + trees::kMesh, reinterpret_cast<void*>(&trees::mesh_detour), reinterpret_cast<void**>(&trees::g_mesh));
+    if (!m || !g_api->enable_hooks(g_mod, m)) say("árvores: sem a consulta do chão; as árvores caem num chão plano");
+    trees::g_sound_play = reinterpret_cast<trees::SoundPlayFn>(game + trees::kSoundPlay);
+    FH3Hook* s = g_api->hook_function(g_mod, "árvores: som", game + trees::kSoundTick, reinterpret_cast<void*>(&trees::sound_detour), reinterpret_cast<void**>(&trees::g_sound_tick));
+    if (!s || !g_api->enable_hooks(g_mod, s)) say("árvores: sem o som da batida; o resto funciona");
+    areas::g_car_tick = &trees_car_tick;
+    FH3Hook* c = g_api->hook_instruction(g_mod, "árvores: contato com o tronco", game + trees::kContact, &trees_contact_hook, nullptr);
+    if (!c || !g_api->enable_hooks(g_mod, c)) { say("árvores: não consegui instalar (contato); a opção não vai funcionar"); return; }
+    say("árvores quebráveis: pronto (%s)", trees::g_on ? "ativado" : "desativado");
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Configuração (fh3-mods\DesbloqueioMenus.ini) e página MODS
 // ---------------------------------------------------------------------------------------------------------------
@@ -821,6 +934,7 @@ void load_settings() {
     g_minimap = ini_int(L"MinimapaComMapa", 1) != 0;
     g_no_traffic = ini_int(L"SemTrafego", 1) != 0;
     areas::g_on = ini_int(L"FantasmaAreas", 1) != 0;
+    trees::g_on = ini_int(L"ArvoresQuebraveis", 1) != 0;
     g_sharp_map = ini_int(L"MapaNitido", 1) != 0;
     g_relief_map = ini_int(L"MapaRelevo", 1) != 0;
     g_minimap_tilt = ini_int(L"MinimapaInclinado", 1) != 0;
@@ -839,6 +953,7 @@ void save_settings() {
     // 1.25.1: quantidades de tráfego (1.24.0) e fumaça dos pneus removidas a pedido do usuário; apaga as chaves antigas
     for (const wchar_t* k : {L"TrafegoQtd", L"DrivatarsQtd", L"FumacaPneus"}) WritePrivateProfileStringW(L"Desbloqueio", k, nullptr, g_ini.c_str());
     ini_put(L"FantasmaAreas", areas::g_on);
+    ini_put(L"ArvoresQuebraveis", trees::g_on);
     ini_put(L"MapaNitido", g_sharp_map);
     ini_put(L"MapaRelevo", g_relief_map);
     ini_put(L"MinimapaInclinado", g_minimap_tilt);
@@ -1178,6 +1293,12 @@ void on_change(void*, const char* key, int value) {
         say("modo fantasma nas áreas = %s (vale na hora)", v ? "ativado" : "desativado");
         return;
     }
+    else if (std::strcmp(key, "ArvoresQuebraveis") == 0) {
+        trees::g_on = v;   // desligar põe de volta as árvores caídas na próxima atualização dos carros
+        save_settings();
+        say("árvores quebráveis = %s (vale na hora)", v ? "ativado" : "desativado");
+        return;
+    }
     else if (std::strcmp(key, "MapaNitido") == 0) { g_sharp_map = v; save_settings(); apply_map_tiles(); return; }
     else if (std::strcmp(key, "MapaRelevo") == 0) { g_relief_map = v; save_settings(); apply_map_tiles(); return; }
     else if (std::strcmp(key, "MinimapaInclinado") == 0) { g_minimap_tilt = v; save_settings(); apply_minimap_layout(); return; }
@@ -1298,6 +1419,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
             "Ativado, o mundo aberto tem os carros de tráfego e os Drivatars que circulam pelas estradas. Desativado, as estradas ficam vazias. Vale na hora.", !g_no_traffic);
     add_row("FantasmaAreas", "Modo fantasma",
             "Ativado, o seu carro fica no modo fantasma dentro das áreas de drift e de velocidade: translúcido e sem bater nos carros de tráfego e nos Drivatars. Voltar no tempo ou usar a viagem rápida dentro da área não desliga o modo fantasma. Vale na hora.", areas::g_on);
+    add_row("ArvoresQuebraveis", "Árvores quebráveis",
+            "Ativado, os carros derrubam as árvores em que baterem a mais de 18 km/h, perdendo só 3% da velocidade. A árvore se parte em três pedaços, que caem, ficam no chão e podem ser empurrados. Elas voltam quando você se afasta. Desativado, as árvores grandes param o carro, como no jogo original. Vale na hora.", trees::g_on);
     add_row("DebugLog", "Registro de diagnóstico",
             "Grava no arquivo platform.log o que o mod faz, para ajudar a encontrar problemas.", g_debug);
 

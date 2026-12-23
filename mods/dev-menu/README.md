@@ -4,7 +4,7 @@ Mod para o **Forza Horizon 3** (versão de Xbox One 1.0.125.0, no PC pelo **Azim
 **FH3 Mod Platform**. Na tela aparece como **Dev Menu**. O arquivo se chama `DesbloqueioMenus.dll` (o nome do projeto
 começou como "Desbloqueio de Menus").
 
-- **Versão:** 1.26.2
+- **Versão:** 1.28.2
 - **Licença:** GPL-3.0 (veja `LICENSE`). Os cabeçalhos `include/fh3mod.h` e `include/fh3game.h` são do FH3 Mod Platform,
   sob MIT (`include/LICENSE-FH3ModPlatform-MIT.txt`).
 - **Linguagem:** C++20, compilado com llvm-mingw e CMake. Ferramentas de apoio em C++, Perl e PowerShell.
@@ -43,6 +43,7 @@ Para desinstalar, apague `fh3-mods\DesbloqueioMenus.dll`, `fh3-mods\DesbloqueioM
 | | Restaurar o padrão | na hora |
 | Outras | Tráfego: carros de tráfego e Drivatars nas estradas | na hora |
 | | Modo fantasma nas áreas de drift e de velocidade | na hora |
+| | Árvores quebráveis: todas quebram na batida, caem em três partes e custam 3% da velocidade | na hora |
 | | Registro de diagnóstico no `platform.log` | na hora |
 
 Padrão: tudo ligado, menos o controle de clima e horário e o tráfego. As opções ficam em `fh3-mods\DesbloqueioMenus.ini`.
@@ -107,6 +108,7 @@ Testes (rodam fora do jogo):
 | Teste | Com o quê | O que confere |
 |---|---|---|
 | `tests/areas_teste.cpp`, `tests/clima_teste.cpp`, `tests/fx_teste.cpp` | nada além do código | áreas de drift e velocidade, clima e efeitos |
+| `tests/arvores_teste.cpp`, `tests/partes_teste.cpp` | amostras do mapa e modelos tirados de uma cópia do jogo (não incluídos) | a física, o som e o desenho das árvores quebráveis |
 | `tests/gerador_teste.cpp dados <pasta media>` | uma cópia do jogo | os dados montados na memória |
 | `tests/gerador_teste.cpp imagens <pasta media> <saída> <referência>` | uma cópia do jogo | as imagens geradas, comparadas com uma referência |
 | `tools/test_grid.cpp` | uma cópia do jogo | a entrega dos arquivos pelo mod e o grid de largada |

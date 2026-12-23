@@ -94,11 +94,18 @@ bool write_file(const fs::path& target, const void* data, std::size_t size) {
         if (!out) return false;
     }
     SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
-    if (!MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(tmp.c_str());
-        return false;
+    // (fix 13) The antivirus or the search indexer may have the old file open for a moment (access denied or sharing
+    // violation): wait for it, up to about half a second, rather than leaving the old page in place.
+    DWORD err = 0;
+    for (int i = 0; i < 10; ++i) {
+        if (MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+        err = GetLastError();
+        if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION) break;
+        Sleep(10 * (i + 1));
     }
-    return true;
+    DeleteFileW(tmp.c_str());
+    SetLastError(err);   // the caller logs it; DeleteFileW's own result isn't the reason
+    return false;
 }
 
 bool remove_file(const fs::path& target) {
@@ -199,6 +206,31 @@ void remove_leftover_file(const char* media_path) {
         plog("removed the " + shown(rel) + " override (" + it->second + " no longer replaces it)");
     manifest.erase(it);
     write_files_manifest(manifest);
+}
+
+void remove_files_of(const std::set<std::string>& mods) {
+    if (mods.empty() || game_mount().empty()) return;
+    std::scoped_lock lk{g_files_mu};
+    auto manifest = read_files_manifest();
+    std::map<std::string, int> gone;
+    for (auto it = manifest.begin(); it != manifest.end();) {
+        if (!mods.count(it->second) || g_owner.count(lower_w(it->first))) {
+            ++it;
+            continue;
+        }
+        if (!remove_file(game_mount() / L"mediaoverride" / it->first)) {
+            plog("couldn't delete the " + shown(it->first) + " override of " + it->second + " (error " +
+                 std::to_string(GetLastError()) + ")");
+            ++it;   // still there: clean_leftover_files tries again
+            continue;
+        }
+        ++gone[it->second];
+        it = manifest.erase(it);
+    }
+    if (gone.empty()) return;
+    write_files_manifest(manifest);
+    for (const auto& [who, n] : gone)
+        plog("removed " + std::to_string(n) + " file override(s) of " + who + ", which isn't running this time (before the game reads them)");
 }
 
 void clean_leftover_files(const std::vector<FH3Mod*>&) {

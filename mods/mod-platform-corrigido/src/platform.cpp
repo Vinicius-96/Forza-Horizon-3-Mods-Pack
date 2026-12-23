@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include "load_errors.hpp"
 #include "platform.hpp"
 #include "platform_version.h"
 #include "strings.hpp"
@@ -1100,6 +1101,29 @@ DWORD WINAPI reload_watch(LPVOID) {
     }
 }
 
+// (fix 12) Mods that Windows didn't load: said in a window of its own while Azimuth's launcher is still up, since the game
+// then starts normally and only the mod is missing. fh3-mods\platform.ini [notice] LoadFailures=0 turns it off.
+void tell_load_failures() {
+    std::wstring list;
+    {
+        std::scoped_lock lk{g_mu};
+        for (const auto& f : g_found)
+            if (!f.disabled && !f.loaded && !f.problem.empty()) list += L"\n\n\x2022 " + f.file + L"\n" + widen(f.problem);
+    }
+    if (list.empty()) return;
+    const std::wstring ini = (g_azimuth / "fh3-mods" / "platform.ini").wstring();
+    if (!GetPrivateProfileIntW(L"notice", L"LoadFailures", 1, ini.c_str())) return;
+    auto* text = new std::wstring(L"O jogo vai abrir sem estes mods:" + list +
+                                  L"\n\nOs outros mods continuam funcionando. Detalhes em fh3-mods\\platform.log.");
+    HANDLE t = CreateThread(nullptr, 0, [](LPVOID p) -> DWORD {
+        MessageBoxW(nullptr, static_cast<std::wstring*>(p)->c_str(), L"FH3 Mod Platform", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+        delete static_cast<std::wstring*>(p);
+        return 0;
+    }, text, 0, nullptr);
+    if (t) CloseHandle(t);
+    else delete text;
+}
+
 DWORD WINAPI load_mods(LPVOID) {
     g_loader_thread = GetCurrentThreadId();
     g_mods_ready    = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1135,6 +1159,7 @@ DWORD WINAPI load_mods(LPVOID) {
     start_intro_skip();
     start_input();
 
+    const auto known_before = known_mods();   // (fix 11) read before anything rewrites platform-mods.txt
     struct Loaded {
         std::wstring file;
         HMODULE mod;
@@ -1193,9 +1218,9 @@ DWORD WINAPI load_mods(LPVOID) {
                      " from next to azimuth.exe (fh2wheel's own loader is replaced by the platform's d3dcompiler_47.dll)");
             } else {
                 const DWORD err = GetLastError();
-                plog("FAILED to load fh2wheel.dll (error " + std::to_string(err) + ")");
+                plog("FAILED to load fh2wheel.dll (error " + std::to_string(err) + "): " + load_error(err).log);
                 std::scoped_lock lk{g_mu};
-                g_found.back().problem = "Windows couldn't load it (error " + std::to_string(err) + ").";
+                g_found.back().problem = load_error_player(err);
             }
         }
     }
@@ -1248,9 +1273,9 @@ DWORD WINAPI load_mods(LPVOID) {
             plog("loaded " + narrow(f) + (v.empty() ? "" : " " + v));
         } else {
             const DWORD err = GetLastError();
-            plog("FAILED to load " + narrow(f) + " (error " + std::to_string(err) + ")");
+            plog("FAILED to load " + narrow(f) + " (error " + std::to_string(err) + "): " + load_error(err).log);
             std::scoped_lock lk{g_mu};
-            g_found.back().problem = "Windows couldn't load it (error " + std::to_string(err) + ").";
+            g_found.back().problem = load_error_player(err);
         }
     }
     if (files.empty()) plog("no mods in fh3-mods");
@@ -1280,10 +1305,10 @@ DWORD WINAPI load_mods(LPVOID) {
                     plog("loaded " + narrow(f) + (v.empty() ? "" : " " + v) + " (a mod from before the platform)");
                 } else {
                     const DWORD err = GetLastError();
-                    plog("FAILED to load " + narrow(f) + " (error " + std::to_string(err) + ")");
+                    plog("FAILED to load " + narrow(f) + " (error " + std::to_string(err) + "): " + load_error(err).log);
                     std::scoped_lock lk{g_mu};
                     for (auto& e : g_found)
-                        if (e.file == f) e.problem = "Windows couldn't load it (error " + std::to_string(err) + ").";
+                        if (e.file == f) e.problem = load_error_player(err);
                 }
             }
         },
@@ -1339,6 +1364,26 @@ DWORD WINAPI load_mods(LPVOID) {
             for (auto& f : g_found)
                 if (lower_w(f.file) == lower_w(l.file)) f.problem = problem;
     }
+
+    // (fix 11) What a mod that isn't running this time left in mediaoverride goes now, before Azimuth starts the game. It
+    // used to go 15 s after the start with the rest of the leftovers, often while the game was loading the world with those
+    // files in use: with the Dev Menu blocked by Windows, its Byron Bay slots stayed for the game without the race behind
+    // them, and the game crashed while they were being deleted (crash-20261223-162735).
+    std::set<std::string> absent;
+    {
+        std::set<std::string> running;
+        std::scoped_lock lk{g_mu};
+        for (const auto& m : g_mods) running.insert(m->name);
+        absent = absent_mods(known_before, running);
+        if (!absent.empty())   // its game texts too: every table no running mod has edited
+            for (const auto& t : read_manifest()) {
+                bool edited = false;
+                for (const auto& m : g_mods) edited = edited || m->set.count(t) || m->repl.count(t) || m->add.count(t);
+                if (!edited) g_dirty.insert(t);
+            }
+    }
+    remove_files_of(absent);
+    tell_load_failures();
 
     // First write of everything edited so far, and the title notices.
     {
@@ -1478,6 +1523,15 @@ void set_mod_online(const std::wstring& dll, bool on) {
 std::set<std::wstring> disabled_mods() {
     std::set<std::wstring> out;
     for (const auto& l : read_lines(disabled_path())) out.insert(lower_w(l));
+    return out;
+}
+
+std::vector<KnownMod> known_mods() {
+    std::vector<KnownMod> out;
+    for (const auto& l : read_lines(known_path())) {
+        const auto f = split_tabs(l);
+        if (f.size() >= 2 && !f[0].empty() && !f[1].empty()) out.push_back({lower_w(f[0]), narrow(f[1])});
+    }
     return out;
 }
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 # Bump VERSION before tagging a release (the tag build checks they match).
-project(fh3_mod_platform VERSION 1.5.1 LANGUAGES C CXX RC)
+project(fh3_mod_platform VERSION 1.5.2 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,7 +60,7 @@ if(NOT MSVC)
 endif()
 if(NOT MSVC)
     target_sources(fh3mod_platform PRIVATE src/d3dcompiler_47.def)
-    target_link_options(fh3mod_platform PRIVATE "$<$<CONFIG:Release>:-Wl,--gc-sections;-s>" -static)
+    target_link_options(fh3mod_platform PRIVATE "$<$<CONFIG:Release>:-Wl,--gc-sections;-s>" -static -Wl,--no-insert-timestamp)
 endif()
 target_compile_options(fh3mod_platform PRIVATE ${_warn} "$<$<AND:$<NOT:$<BOOL:${MSVC}>>,$<CONFIG:Release>>:-O2;-ffunction-sections;-fdata-sections>")
 target_compile_definitions(fh3mod_platform PRIVATE _WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE

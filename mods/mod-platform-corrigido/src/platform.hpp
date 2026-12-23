@@ -1,6 +1,7 @@
 // Shared between the platform's source files.
 #pragma once
 
+#include "absent_mods.hpp"
 #include "fh3mod.h"
 
 #include <cstddef>
@@ -133,6 +134,8 @@ int set_file(FH3Mod* mod, const char* media_path, const void* data, std::size_t 
 void clear_file(FH3Mod* mod, const char* media_path);
 // Removes overrides from earlier launches that no mod owns now.
 void clean_leftover_files(const std::vector<FH3Mod*>& mods);
+// (fix 11) Removes, right away, the overrides that these mods (by name) wrote on earlier launches.
+void remove_files_of(const std::set<std::string>& mods);
 // Removes one override from an earlier launch now, if no mod replaces it this time.
 void remove_leftover_file(const char* media_path);
 
@@ -208,6 +211,7 @@ std::vector<ModEntry> mod_entries();  // in load order, turned-off ones included
 // fh3-mods\platform-disabled.txt: the DLLs the MODS tab turned off (lower case).
 std::set<std::wstring> disabled_mods();
 void set_mod_enabled(const std::wstring& dll, bool on);
+std::vector<KnownMod> known_mods();   // (fix 11) fh3-mods\platform-mods.txt: the mods seen on earlier launches
 // Online play (platform 2.8.0): the game was started from the FH2MP launcher. Decided once,
 // before the mods load.
 bool playing_online();

@@ -73,7 +73,9 @@ thread_local bool t_hold = false;        // o fim que vier agora é de volta no 
 using Fn2 = void (*)(void*, void*);
 using CarFn = void (*)(char*);
 Fn2 g_start[2]{}, g_end[2]{}, g_travel[2]{}, g_rewind[2]{}, g_race[2]{};
-CarFn g_collidable_update = nullptr;
+using UpdateFn = void (*)(char*, float);   // a duração do quadro ainda está em xmm1 nessa chamada (game+0x18B8D59)
+UpdateFn g_collidable_update = nullptr;
+UpdateFn g_car_tick = nullptr;             // 1.27.0: chamada na atualização de cada carro (árvores quebráveis)
 void (*g_report)(int event) = nullptr;   // 0 desligou, 1 devolveu, 2 o jogo não aceitou, 3 presa, 4 entrou, 5 sem carro
 
 bool code_ok(const char* base, uint32_t* bad) {
@@ -178,9 +180,10 @@ void hold() {
     if (g_state.compare_exchange_strong(st, kHeld) && g_report) g_report(3);
 }
 
-void collidable_update_detour(char* collidable) {
-    g_collidable_update(collidable);
+void collidable_update_detour(char* collidable, float dt) {
+    g_collidable_update(collidable, dt);
     char* const car = collidable - kCollidable;
+    if (const UpdateFn f = g_car_tick) f(car, dt);
     if (car == g_car.load(std::memory_order_relaxed)) tick(car);
     else if (char* stale = car; g_stale.load(std::memory_order_relaxed) == car && g_stale.compare_exchange_strong(stale, nullptr)) {
         const bool ok = preset(car, false);

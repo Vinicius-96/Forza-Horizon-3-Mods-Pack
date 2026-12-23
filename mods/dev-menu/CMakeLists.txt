@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
-project(fh3_desbloqueio_menus VERSION 1.26.2 LANGUAGES CXX)
+project(fh3_desbloqueio_menus VERSION 1.28.2 LANGUAGES CXX RC)
+include(cmake/versao_mod.cmake)
 
 # Desbloqueio de Menus para FH3: compila com llvm-mingw (x86_64-w64-mingw32-clang++), igual ao FH3 Mod Platform.
 set(CMAKE_CXX_STANDARD 20)
@@ -23,3 +24,5 @@ target_compile_definitions(desbloqueio_menus PRIVATE
 target_compile_options(desbloqueio_menus PRIVATE -Wall -Wextra -fms-extensions -fno-exceptions "$<$<CONFIG:Release>:-O2>")
 target_link_options(desbloqueio_menus PRIVATE -static "$<$<CONFIG:Release>:-s>")
 set_target_properties(desbloqueio_menus PROPERTIES OUTPUT_NAME DesbloqueioMenus PREFIX "")
+mod_identificar(desbloqueio_menus NOME "Dev Menu" ARQUIVO "DesbloqueioMenus.dll"
+    DESCRICAO "Dev Menu para Forza Horizon 3 (FH3 Mod Platform, somente offline)" AUTOR "Vinicius-96" LICENCA "GNU GPL v3")
