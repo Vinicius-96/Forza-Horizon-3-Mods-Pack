@@ -20,9 +20,9 @@
 
 | Mod | Arquivo | Versão | O que faz | Licença |
 |---|---|---|---|---|
-| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.1 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
+| [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.2 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
 | [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.0 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
-| [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.0 | o carregador de mods, com quatro correções | MIT |
+| [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.1 | o carregador de mods, com cinco correções | MIT |
 
 ## Requisitos
 
@@ -83,7 +83,7 @@ https://github.com/user-attachments/assets/a0d8cf03-afb5-4af7-986e-f4652263895d
 
 
 - **Arquivo:** `DesbloqueioMenus.dll`
-- **Versão:** 1.26.1
+- **Versão:** 1.26.2
 - **Linguagem:** C++20, com ferramentas de apoio em Perl e PowerShell.
 - **Licença:** GPL-3.0.
 - **Desenvolvimento:** Claude Code e OpenAI Codex.
@@ -186,7 +186,7 @@ Coloque o arquivo `EnhancedTuning.dll` na pasta `fh3-mods`.
 ### 3. FH3 Mod Platform — Versão corrigida
 
 - **Arquivo:** `DINPUT8.dll`
-- **Versão:** 1.5.0
+- **Versão:** 1.5.1 (baseada na 1.5.0)
 - **Linguagem:** C++ e C.
 - **Licença:** MIT.
 - **Autor original:** [Levilente](https://github.com/Levilente/FH3_ModPlatform), baseado no
@@ -201,6 +201,7 @@ Coloque o arquivo `EnhancedTuning.dll` na pasta `fh3-mods`.
 **Correções implementadas nesta versão:**
 
 - Correção dos erros registrados no log durante as transições de tela.
+- Correção dos valores que um mod muda pelo próprio menu (como o "restaurar padrão" do clima), que só apareciam na tela ao abrir a página de novo.
 - Correção das peças de mods que permaneciam vinculadas a veículos vendidos.
 - Correção do título da janela de venda que permanecia indevidamente em outras janelas.
 - Correção do pagamento de créditos antes da conclusão da venda do veículo.
@@ -234,7 +235,7 @@ Forza-Horizon-3-Mods-Pack/
     │   ├── src/  include/  tests/
     │   ├── docs/                    ←   documentação técnica
     │   └── tools/                   ←   scripts de pesquisa
-    └── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.0 corrigido (C++ e C, MIT)
+    └── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.1 corrigido (C++ e C, MIT)
         ├── src/  include/
         ├── third_party/             ←   MinHook e SQLite
         └── docs/

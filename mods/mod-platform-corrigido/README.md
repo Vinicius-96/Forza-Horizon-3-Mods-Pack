@@ -1,4 +1,4 @@
-> **Versão 1.5.0 com quatro correções:** veja [`CORRECOES-PTBR.md`](CORRECOES-PTBR.md) para o que mudou em relação ao original
+> **Versão 1.5.1 (1.5.0 com cinco correções):** veja [`CORRECOES-PTBR.md`](CORRECOES-PTBR.md) para o que mudou em relação ao original
 > ([Levilente/FH3_ModPlatform](https://github.com/Levilente/FH3_ModPlatform)). O texto abaixo é o README original, em inglês.
 
 # FH3 Mod Platform

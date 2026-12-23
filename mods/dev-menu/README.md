@@ -4,7 +4,7 @@ Mod para o **Forza Horizon 3** (versão de Xbox One 1.0.125.0, no PC pelo **Azim
 **FH3 Mod Platform**. Na tela aparece como **Dev Menu**. O arquivo se chama `DesbloqueioMenus.dll` (o nome do projeto
 começou como "Desbloqueio de Menus").
 
-- **Versão:** 1.26.1
+- **Versão:** 1.26.2
 - **Licença:** GPL-3.0 (veja `LICENSE`). Os cabeçalhos `include/fh3mod.h` e `include/fh3game.h` são do FH3 Mod Platform,
   sob MIT (`include/LICENSE-FH3ModPlatform-MIT.txt`).
 - **Linguagem:** C++20, compilado com llvm-mingw e CMake. Ferramentas de apoio em C++, Perl e PowerShell.

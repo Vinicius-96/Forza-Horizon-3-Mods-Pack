@@ -335,6 +335,31 @@ std::string show(const Row& r, float v) {
     return b;
 }
 
+// (fix 10) set_setting / set_slider called from inside a row's on_change / on_slide (a mod's "restore defaults" row,
+// a period that moves the hour slider) only stored the value: the page kept showing the old one until it was opened
+// again, and the next press on that row started from the old value and sent it back. While a row's callback runs, the
+// rows it changes are collected here (UI thread, the page's object known alive) and their bindings told afterwards,
+// outside g_mu: the getters lock it.
+thread_local std::vector<uint8_t*>* t_cb_dirty = nullptr;
+struct CallbackScope {
+    std::vector<uint8_t*> dirty;
+    std::vector<uint8_t*>* prev;
+    CallbackScope() : prev(t_cb_dirty) { t_cb_dirty = &dirty; }
+    ~CallbackScope() { t_cb_dirty = prev; }
+    void notify(void* obj) {
+        t_cb_dirty = prev;
+        if (obj)
+            for (uint8_t* d : dirty) notify_changed(obj, d);
+    }
+};
+// with g_mu held
+void mark_changed(const Row* r) {
+    if (!t_cb_dirty || !r->desc) return;
+    for (uint8_t* d : *t_cb_dirty)
+        if (d == r->desc) return;
+    t_cb_dirty->push_back(r->desc);
+}
+
 void slider_set(Row* r, void* obj, uint8_t* value) {
     float f = 0;
     std::memcpy(&f, value + 0x28, sizeof f);
@@ -343,6 +368,7 @@ void slider_set(Row* r, void* obj, uint8_t* value) {
     const bool pending_before = restart_pending();
     const float old          = r->fvalue.exchange(f);
     if (std::fabs(old - f) < r->fstep * 0.01f) return;
+    CallbackScope scope;
     if (!r->choices.empty()) {   // a choice row (API 9): its index, to on_change
         const int v = static_cast<int>(std::lround(f));
         r->value    = v;
@@ -354,6 +380,7 @@ void slider_set(Row* r, void* obj, uint8_t* value) {
         if (r->on_slide && !call_on_slide(r->on_slide, r->user, r->key.c_str(), f))
             log_line(r->mod->name, "crashed in its on_slide for " + r->key);
     }
+    scope.notify(obj);
     if (restart_pending() != pending_before && obj && g_notice_desc) notify_changed(obj, g_notice_desc);
 }
 
@@ -366,8 +393,10 @@ void __cdecl row_set(void* desc, void* obj, uint8_t* value) {
     const int old            = r->value.exchange(v);
     if (old == v) return;
     log_line(r->mod->name, r->key + " set to " + std::to_string(v) + " on the Mods page");
+    CallbackScope scope;
     if (r->on_change && !call_on_change(r->on_change, r->user, r->key.c_str(), v))
         log_line(r->mod->name, "crashed in its on_change for " + r->key);
+    scope.notify(obj);
     if (restart_pending() != pending_before && obj && g_notice_desc) notify_changed(obj, g_notice_desc);
 }
 
@@ -5105,8 +5134,10 @@ void settings_set(FH3Mod* m, const char* key, int value) {
         const int last = static_cast<int>(r->choices.size()) - 1;
         r->value       = value < 0 ? 0 : value > last ? last : value;
         r->fvalue      = static_cast<float>(r->value.load());
+        mark_changed(r);
     } else if (r && !r->slider) {
         r->value = value ? 1 : 0;
+        mark_changed(r);
     }
 }
 
@@ -5120,7 +5151,10 @@ float settings_get_slider(FH3Mod* m, const char* key) {
 void settings_set_slider(FH3Mod* m, const char* key, float value) {
     if (!m || !key || !std::isfinite(value)) return;
     std::scoped_lock lk{g_mu};
-    if (Row* r = find_row(m, key); r && r->slider) r->fvalue = snap(*r, value);
+    if (Row* r = find_row(m, key); r && r->slider) {
+        r->fvalue = snap(*r, value);
+        mark_changed(r);
+    }
 }
 
 // The freeroam HUD (A_Hud.xaml): when a mod didn't load or start, a notice like the game's

@@ -1,6 +1,6 @@
-# Correções desta versão (FH3 Mod Platform 1.5.0 corrigido)
+# Correções desta versão (FH3 Mod Platform 1.5.1 corrigido)
 
-Esta pasta é o **FH3 Mod Platform 1.5.0** com quatro correções.
+Esta pasta é o **FH3 Mod Platform 1.5.0** com cinco correções, numerada como **1.5.1**.
 
 - **FH3 Mod Platform:** de **Levilente**, [github.com/Levilente/FH3_ModPlatform](https://github.com/Levilente/FH3_ModPlatform).
 - **Base:** é um fork do **FH2 Mod Platform**, de **Trinculo54**,
@@ -46,7 +46,14 @@ Os créditos da venda entravam antes de conferir se o carro tinha mesmo saído d
 
 No log: `[Sell Car] sell: garage car N removed and paid`.
 
+### 5. Valores mudados pelo próprio mod não apareciam na tela (`src/settings.cpp`, `settings_set` / `settings_set_slider`)
+
+Quando um mod mudava o valor de uma linha de dentro do retorno de outra linha (por exemplo, o "restaurar padrão" do
+clima do Dev Menu, ou um período do dia que muda a hora), o valor era guardado, mas a tela continuava mostrando o antigo
+até a página ser aberta de novo. O próximo toque nessa linha partia do valor antigo e o gravava de volta. Agora as linhas
+mudadas durante o retorno são avisadas à tela logo depois dele, e o valor novo aparece na hora.
+
 ## O que não mudou
 
-A página MODS, a API para os mods (as mesmas 37 exportações) e os arquivos de configuração são os mesmos da 1.5.0. Mods
+A página MODS, a API para os mods (as mesmas 37 exportações, ainda API 18) e os arquivos de configuração são os mesmos da 1.5.0. Mods
 feitos para a 1.5.0 funcionam sem mudança.

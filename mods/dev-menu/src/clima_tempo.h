@@ -94,8 +94,50 @@ struct WxState {
     int settle = 0;                  // quadros segurando a hora depois de devolver o céu
     float settle_clock = 0;
     int logs = 40;
+    // 1.26.2: diagnóstico do céu preto (um registro por segundo com o clima ligado e 30 s depois de desligar)
+    float diag_t = 0, diag_after = 0;
+    int diag_lines = 0, bad_logged = 0;
 };
 WxState g_ws;
+
+// 1.26.2: quantos floats não finitos (NaN/infinito) há em n bytes a partir de p
+int wx_bad_floats(const void* p, int n) {
+    int bad = 0;
+    for (int off = 0; off + 4 <= n; off += 4) {
+        uint32_t u;
+        std::memcpy(&u, static_cast<const char*>(p) + off, 4);
+        if ((u & 0x7F800000u) == 0x7F800000u) ++bad;
+    }
+    return bad;
+}
+int wx_first_bad(const void* p, int n) {
+    for (int off = 0; off + 4 <= n; off += 4) {
+        uint32_t u;
+        std::memcpy(&u, static_cast<const char*>(p) + off, 4);
+        if ((u & 0x7F800000u) == 0x7F800000u) return off;
+    }
+    return -1;
+}
+void* wx_sky();
+// Uma linha com o estado do céu: o que o jogo vai desenhar neste quadro (depois das mudanças do mod).
+void wx_diag(const char* why, void* wm, void* W, void* S) {
+    WxState& w = g_ws;
+    if (w.diag_lines >= 1500) return;
+    ++w.diag_lines;
+    void* const sky = wx_sky();
+    const int bs = wx_bad_floats(S, 0xA00), bw = wx_bad_floats(W, 0x200), bm = wx_bad_floats(wm, 0x240);
+    say("céu diag (%s): céu \"%s\" hora %.0f | sol %.4g/%.4g/%.4g neblina início %.4g fim %.4g dens %.4g/%.4g exposição %.4g "
+        "| nuvens %.3g presets %d/%d/%d/%d | inválidos céu %d clima %d gerente %d",
+        why, w.applied[0] ? w.applied : "do jogo", sky ? double(at<float>(sky, 0x44)) : -1.0,
+        at<float>(S, 0x0C), at<float>(S, 0x10), at<float>(S, 0x14), at<float>(S, 0x270), at<float>(S, 0x280),
+        at<float>(S, 0x274), at<float>(S, 0x288), at<float>(S, 0x3F8), at<float>(wm, 0x08),
+        at<int>(wm, 0xA8), at<int>(wm, 0xAC), at<int>(wm, 0xB0), at<int>(wm, 0xB4), bs, bw, bm);
+    if ((bs || bw || bm) && w.bad_logged < 20) {
+        ++w.bad_logged;
+        say("céu diag: primeiro inválido em céu+0x%X, clima+0x%X, gerente+0x%X", wx_first_bad(S, 0xA00), wx_first_bad(W, 0x200),
+            wx_first_bad(wm, 0x240));
+    }
+}
 
 
 void* wx_sky() {
@@ -247,8 +289,14 @@ void wx_tick(FH3Context* c) {
             w.active = false;
             w.clouds = -1;   // 1.25.2: ao religar, as nuvens partem das do jogo, não das de antes
             say("clima: desligado; clima, céu e horário devolvidos ao jogo");
+            w.diag_after = 30;
+            w.diag_t = 0;
         }
         wx_time_and_sky(dt, false, -1);
+        if (w.diag_after > 0) {
+            w.diag_after -= dt;
+            if ((w.diag_t -= dt) <= 0) { w.diag_t = 1; wx_diag("desligado", wm, W, S); }
+        }
         return;
     }
 
@@ -289,6 +337,7 @@ void wx_tick(FH3Context* c) {
         w.from = w.cur;
         w.to = to;
         w.t = 0;
+        w.diag_t = 0;   // 1.26.2: logo depois de uma mudança, uma linha do diagnóstico do céu na hora
         if (w.logs > 0) {
             --w.logs;
             say("clima: %s; chuva %.1f, vento %.1f, sol %.2f, neblina %.1f, água %.2f, gotas %.2f", kWxNames[weather],
@@ -398,6 +447,7 @@ void wx_tick(FH3Context* c) {
 
     wx_time_and_sky(dt, true, sky_kind);
     measure_native();
+    if ((w.diag_t -= dt) <= 0) { w.diag_t = 1; wx_diag(kWxNames[weather], wm, W, S); }
 }
 
 void wx_after_fault() {
@@ -650,6 +700,6 @@ void wx_add_rows() {
         }
     }
     wx_row("CtRestaurar", "Clima e horário: restaurar padrão",
-           "Coloque em Ligado para voltar todas as opções desta seção ao padrão. Os valores aparecem atualizados quando você abrir esta página de novo.", false);
+           "Coloque em Ligado para voltar todas as opções desta seção ao padrão. A opção volta sozinha para Desligado.", false);
     menu_section_end();
 }
