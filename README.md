@@ -84,6 +84,12 @@ https://github.com/user-attachments/assets/a0d8cf03-afb5-4af7-986e-f4652263895d
 
 
 
+https://github.com/user-attachments/assets/99968f12-d6fc-49c8-ba2b-82701da3cacb
+
+
+
+
+
 - **Arquivo:** `DesbloqueioMenus.dll`
 - **Versão:** 1.26.2
 - **Linguagem:** C++20, com ferramentas de apoio em Perl e PowerShell.
