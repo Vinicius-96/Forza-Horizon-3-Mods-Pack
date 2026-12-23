@@ -53,12 +53,16 @@ Os mods não dependem um do outro: instale só os que quiser, sempre com o `DINP
 > [!WARNING]
 > **Erro "Imagem Incorreta" (status 0xc0e90002) ao abrir o jogo?**
 >
-> Quem bloqueia é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11. Ele recusa DLLs
-> sem assinatura digital paga, o que inclui praticamente todos os mods feitos pela comunidade. Os arquivos não estão
-> corrompidos.
+> Em alguns casos, o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11 bloqueia o
+> `DINPUT8.dll`, porque mods da comunidade não têm assinatura digital paga. Os arquivos não estão corrompidos, e o
+> bloqueio pode ser passageiro.
 >
-> Para resolver: **Segurança do Windows > Controle de aplicativos e navegador > Configurações do Controle Inteligente de
-> Aplicativos > Desativado**. Depois abra o jogo de novo.
+> Para resolver:
+>
+> 1. Abra **Segurança do Windows > Controle de aplicativos e navegador > Configurações do Controle Inteligente de
+>    Aplicativos**.
+> 2. Mude para **Desativado** e abra o jogo.
+> 3. Se quiser, volte a ligar o recurso depois. Em alguns PCs o jogo continua abrindo normalmente com ele ligado.
 >
 > Atenção: em algumas versões do Windows 11, depois de desativado, o recurso só pode ser ligado de novo reinstalando o
 > Windows. O antivírus (Microsoft Defender) continua funcionando normalmente.
