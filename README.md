@@ -57,15 +57,16 @@ Os mods não dependem um do outro: instale só os que quiser, sempre com o `DINP
 > `DINPUT8.dll`, porque mods da comunidade não têm assinatura digital paga. Os arquivos não estão corrompidos, e o
 > bloqueio pode ser passageiro.
 >
-> Para resolver:
+> **Para resolver, é só desligar o Controle Inteligente de Aplicativos e ligar de novo:**
 >
 > 1. Abra **Segurança do Windows > Controle de aplicativos e navegador > Configurações do Controle Inteligente de
 >    Aplicativos**.
-> 2. Mude para **Desativado** e abra o jogo.
-> 3. Se quiser, volte a ligar o recurso depois. Em alguns PCs o jogo continua abrindo normalmente com ele ligado.
+> 2. Mude para **Desativado** e depois volte para **Ativado**.
+> 3. Abra o jogo de novo.
 >
-> Atenção: em algumas versões do Windows 11, depois de desativado, o recurso só pode ser ligado de novo reinstalando o
-> Windows. O antivírus (Microsoft Defender) continua funcionando normalmente.
+> Se o erro continuar, deixe o recurso desativado. Atenção: em algumas versões do Windows 11, depois de desativado, o
+> recurso só pode ser ligado de novo reinstalando o Windows. O antivírus (Microsoft Defender) continua funcionando
+> normalmente.
 
 ---
 
