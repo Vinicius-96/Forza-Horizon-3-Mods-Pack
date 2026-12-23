@@ -23,6 +23,7 @@
 | [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.26.2 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário e tráfego | GPL-3.0 |
 | [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.0 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
 | [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.1 | o carregador de mods, com cinco correções | MIT |
+| [**Sistema Nitro**](#4-sistema-nitro-nitrosystem-ii-modificado) | `NitroSystemII.dll` | 1.1.0-rc3 | nitro comprado na oficina, com tanque, chamas e medidor no velocímetro (versão modificada do NitroSystem II) | MIT |
 
 ## Requisitos
 
@@ -43,7 +44,8 @@ Pasta do jogo/
 ├── DINPUT8.dll                ← FH3 Mod Platform (obrigatório)
 └── fh3-mods/
     ├── DesbloqueioMenus.dll   ← Dev Menu
-    └── EnhancedTuning.dll     ← Aprimoramento Avançado
+    ├── EnhancedTuning.dll     ← Aprimoramento Avançado
+    └── NitroSystemII.dll      ← Sistema Nitro
 ```
 
 4. Abra o jogo e vá em **Início > MODS**.
@@ -214,6 +216,45 @@ Coloque o arquivo `DINPUT8.dll` no diretório principal do jogo, ao lado do `azi
 
 ---
 
+### 4. Sistema Nitro (NitroSystem II modificado)
+
+- **Arquivo:** `NitroSystemII.dll`
+- **Versão:** 1.1.0-rc3 (baseada na 1.1.0-rc2 do original)
+- **Linguagem:** C++, compilado com Zig.
+- **Licença:** MIT.
+- **Projeto original:** [NitroSystem II para FH3](https://github.com/qiangqiang101/NitroSystem-II-FH3), de **Levilente**,
+  baseado no [NitroSystem](https://github.com/qiangqiang101/NitroSystem) de **qiangqiang101** (direitos autorais de
+  **Bartholomew Ho**). Todo o mérito do mod é deles.
+
+**Funcionalidades (do original):**
+
+- Kit de Nitro comprado na Oficina de Aprimoramentos, carro por carro, em três estágios.
+- Impulso, tanque, chamas no escapamento, medidor de nitro no velocímetro, sons, tremor da câmera, campo de visão maior,
+  vinheta e linhas de velocidade.
+- Opções em Início > MODS > Sistema Nitro.
+
+**Mudanças desta versão:**
+
+- Tudo em português, com os acentos corretos. No jogo o mod aparece como **Sistema Nitro**.
+- Ligar e desligar o nitro com um toque no botão.
+- Nova opção "Tempo para encher o tanque" (5 s por padrão).
+- Sem nitro com o carro no ar (usa a detecção do Aprimoramento Avançado, se ele estiver instalado).
+- "Ocultar o medidor sem o kit" vale na hora, sem reiniciar.
+- Tanque no formato do Forza Horizon 2 no velocímetro analógico, sem resto de cor nos segmentos vazios.
+- Vinheta e linhas de velocidade em ciano, a cor da marcha do FH3.
+- Correções de estabilidade: troca de carro, fechamento do jogo e conferência do código do jogo antes de instalar.
+
+**Instalação:**
+
+Coloque o arquivo `NitroSystemII.dll` na pasta `fh3-mods`.
+
+⚠️ Como no original, a DLL contém versões modificadas de arquivos do jogo (velocímetro, texturas do painel e efeito do
+escapamento) e os sons do nitro. Esses arquivos pertencem à Microsoft / Playground Games e não fazem parte da licença MIT.
+
+📄 Lista completa das mudanças, créditos e licenças: [`mods/sistema-nitro/MUDANCAS-PTBR.md`](mods/sistema-nitro/MUDANCAS-PTBR.md)
+
+---
+
 ## Estrutura do repositório
 
 ```
@@ -224,7 +265,8 @@ Forza-Horizon-3-Mods-Pack/
 │   ├── DINPUT8.dll
 │   └── fh3-mods/
 │       ├── DesbloqueioMenus.dll
-│       └── EnhancedTuning.dll
+│       ├── EnhancedTuning.dll
+│       └── NitroSystemII.dll
 └── mods/                            ← código-fonte
     ├── dev-menu/                    ← Dev Menu (C++20, GPL-3.0)
     │   ├── src/                     ←   código do mod (src/gerador: arquivos gerados do jogo)
@@ -235,10 +277,15 @@ Forza-Horizon-3-Mods-Pack/
     │   ├── src/  include/  tests/
     │   ├── docs/                    ←   documentação técnica
     │   └── tools/                   ←   scripts de pesquisa
-    └── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.1 corrigido (C++ e C, MIT)
-        ├── src/  include/
-        ├── third_party/             ←   MinHook e SQLite
-        └── docs/
+    ├── mod-platform-corrigido/      ← FH3 Mod Platform 1.5.1 corrigido (C++ e C, MIT)
+    │   ├── src/  include/
+    │   ├── third_party/             ←   MinHook e SQLite
+    │   └── docs/
+    └── sistema-nitro/               ← Sistema Nitro, NitroSystem II modificado (C++, MIT)
+        ├── src/  include/  tests/
+        ├── hud/  particles/  sounds/  icons/   ← arquivos compilados para dentro da DLL
+        ├── ptbr/                    ←   tradução
+        └── docs/  scripts/
 ```
 
 O repositório disponibiliza:
@@ -258,6 +305,8 @@ cmake -S mods/dev-menu -B build/dev-menu -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE
 cmake --build build/dev-menu
 ```
 
+O Sistema Nitro é compilado com **Zig**: `mods/sistema-nitro/BUILD_WINDOWS.cmd` (veja o `README.md` dele).
+
 ## Desinstalação
 
 Feche o jogo e apague a DLL do mod (e o `.ini` dele) da pasta `fh3-mods`. No Dev Menu, apague também a pasta
@@ -272,7 +321,8 @@ do código, na criação das DLLs e no desenvolvimento das funcionalidades. O Co
 Todo o processo de pesquisa, análise, implementação e correção de problemas foi feito com inteligência artificial, sob
 minha direção e supervisão.
 
-As ferramentas de IA também foram utilizadas para implementar melhorias e corrigir problemas no FH3 Mod Platform.
+As ferramentas de IA também foram utilizadas para implementar melhorias e corrigir problemas no FH3 Mod Platform e no
+Sistema Nitro.
 
 Faço questão de deixar essa informação registrada por respeito à comunidade e por acreditar na importância da
 transparência sobre o uso de inteligência artificial no desenvolvimento e na distribuição de mods.
@@ -280,7 +330,9 @@ transparência sobre o uso de inteligência artificial no desenvolvimento e na d
 ## Créditos
 
 - **Pantsedit:** projeto original Enhanced Tuning.
-- **Levilente:** FH3 Mod Platform.
+- **Levilente:** FH3 Mod Platform e NitroSystem II para FH3 (base do Sistema Nitro).
+- **qiangqiang101:** NitroSystem original, do Forza Horizon 2.
+- **Bartholomew Ho:** titular dos direitos autorais do NitroSystem original.
 - **Trinculo54:** FH2 Mod Platform.
 - **Tsuda Kageyu:** MinHook, incluído no FH3 Mod Platform.
 
@@ -293,8 +345,13 @@ Todos os créditos e direitos dos respectivos projetos originais são preservado
 | `mods/dev-menu/` | GPL-3.0 (`include/fh3mod.h` e `include/fh3game.h` são do FH3 Mod Platform, MIT) |
 | `mods/aprimoramento-avancado/` | GPL-3.0 |
 | `mods/mod-platform-corrigido/` | MIT (MinHook: BSD 2-Clause) |
+| `mods/sistema-nitro/` | MIT (`LICENSE`, com os direitos autorais originais; `LICENSE-fh2mod-MIT.txt` do FH2 Mod Platform). Os arquivos do jogo em `hud/`, `particles/` e `sounds/` não fazem parte da licença |
 
 ---
 
 <sub>Este é um projeto não oficial, desenvolvido pela comunidade, sem vínculo com a Microsoft, Playground Games, Turn 10
-Studios ou Almost There Games. **Não contém arquivos do jogo.** Faça backup do seu save antes de usar.</sub>
+Studios ou Almost There Games. O Dev Menu, o Aprimoramento Avançado e o FH3 Mod Platform não contêm arquivos do jogo.
+O Sistema Nitro, como o projeto original, contém versões modificadas de alguns arquivos do jogo (velocímetro, texturas do
+painel e efeito do escapamento) e os sons do nitro. Esses arquivos pertencem à Microsoft / Playground Games e aos seus
+licenciadores, estão aqui só para o mod funcionar com o jogo e não fazem parte das licenças deste repositório. Se você é
+dono desses direitos e quer que algum seja removido, abra uma issue. Faça backup do seu save antes de usar.</sub>

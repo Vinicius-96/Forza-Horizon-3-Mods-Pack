@@ -1,0 +1,364 @@
+diff --git a/src/nitro_mod.cpp b/src/nitro_mod.cpp
+index d2515ab..dbf0aae 100644
+--- a/src/nitro_mod.cpp
++++ b/src/nitro_mod.cpp
+@@ -2153,8 +2153,9 @@ static uint32_t fh3_car_exhaust_tips(char* car, uint8_t* msg) {
+ // car being driven has.
+ static bool g_research_log = false;   // [FH3] ResearchLog=1: per-2-second diagnostics
+ static int g_bridge_handle = -1;
+-static std::wstring fh3_wide(const char* s) { std::wstring w; while (*s) w.push_back((wchar_t)(unsigned char)*s++); return w; }
+-static const char* const k_kit_names[NU_LEVELS] = {"Stock Nitrous Kit", "Street Nitrous Kit", "Sport Nitrous Kit", "Race Nitrous Kit"};
++// pt-BR: decodifica UTF-8 de verdade (o original alargava byte a byte, o que estragava os acentos).
++static std::wstring fh3_wide(const char* s) { std::wstring w; int i = 0; while (s[i]) w.push_back((wchar_t)nu_utf8_next(s, &i)); return w; }
++static const char* const k_kit_names[NU_LEVELS] = {"Kit de Nitro de Série", "Kit de Nitro de Rua", "Kit de Nitro Esportivo", "Kit de Nitro de Corrida"};
+ // Hands the kit's icons to the game as Upgrade_Parts\Custom\nitro_<slot>[_LG]_Icon.swatchbin (platform set_file).
+ static void fh3_install_icons(const FH3ModApi* api, FH3Mod* mod) {
+     static const char base[] = "ui/textures/data_bound/Upgrade_Parts/";
+@@ -2211,7 +2212,7 @@ static void fh3_register_kit(const FH3ModApi* api) {
+     static std::string ic[NU_LEVELS], icl[NU_LEVELS], kic, kicl;
+     static FH3UpgradeStage st[NU_LEVELS];
+     char tmp[100];
+-    tname = L"Nitrous Kit";
++    tname = fh3_wide("Kit de Nitro");
+     tdesc = fh3_wide(nu_key_text(NU_KEY_TYPE_DESC, tmp, &nu_cfg));
+     for (int l = 0; l < NU_LEVELS; ++l) {
+         char slot[8] = {'s','t','a','g','e',(char)('0' + l),0,0};
+@@ -3721,7 +3722,7 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+     info.github_repo      = "Levilente/NitroSystem-II---FH3";
+     info.platform_version = FH3MOD_PLATFORM_VERSION;
+     info.check_updates    = 1;
+-    info.description      = "Fast & Furious style nitro: buy the Nitrous Kit in the garage, hold LB to boost. Flames, NOS gauge, camera effects, sound and rumble.";
++    info.description      = "Nitro estilo Velozes e Furiosos: compre o Kit de Nitro na garagem e segure LB para acelerar. Chamas, medidor de NOS, efeitos de câmera, som e vibração.";
+     info.offline_only     = 1;
+     
+     g_mod = api->register_mod(&info);
+@@ -3783,8 +3784,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_enable{};
+         s_enable.size        = sizeof(s_enable);
+         s_enable.key         = "NitroEnabled";
+-        s_enable.label       = "Nitro System";
+-        s_enable.description = "Enable or disable Fast & Furious Nitro. Needs the Nitrous Kit (Garage > Upgrades > Custom upgrade > Engine) on the car.";
++        s_enable.label       = "Sistema de Nitro";
++        s_enable.description = "Liga ou desliga o nitro estilo Velozes e Furiosos. O carro precisa do Kit de Nitro (Garagem > Upgrades > Upgrade personalizado > Motor).";
+         s_enable.value       = g_enabled.load() ? 1 : 0;
+         s_enable.on_change   = on_setting_changed;
+         api->add_setting(g_mod, &s_enable);
+@@ -3792,8 +3793,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_debug{};
+         s_debug.size        = sizeof(s_debug);
+         s_debug.key         = "DebugOverlay";
+-        s_debug.label       = "Nitro Debug Overlay";
+-        s_debug.description = "Draws nitro and flame debug info over the game (needs borderless/windowed mode).";
++        s_debug.label       = "Sobreposição de Depuração do Nitro";
++        s_debug.description = "Desenha informações de depuração do nitro e das chamas sobre o jogo (precisa do modo janela ou janela sem bordas).";
+         s_debug.value       = g_debug.load() ? 1 : 0;
+         s_debug.on_change   = on_setting_changed;
+         api->add_setting(g_mod, &s_debug);
+@@ -3801,8 +3802,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_backfire{};
+         s_backfire.size          = sizeof(s_backfire);
+         s_backfire.key           = "BackfireOnAllCars";
+-        s_backfire.label         = "Backfire on All Cars";
+-        s_backfire.description   = "Lets every car backfire, which the nitro exhaust flames need. Off leaves the game's own backfire settings alone. Takes effect after a restart.";
++        s_backfire.label         = "Estouro no Escapamento em Todos os Carros";
++        s_backfire.description   = "Permite que todo carro solte estouros no escapamento, o que as chamas do nitro precisam. Desligado mantém os estouros originais do jogo. Vale após reiniciar o jogo.";
+         s_backfire.value         = g_backfire_all_cars.load() ? 1 : 0;
+         s_backfire.needs_restart = 1;
+         s_backfire.on_change     = on_setting_changed;
+@@ -3811,8 +3812,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_refill{};
+         s_refill.size        = sizeof(s_refill);
+         s_refill.key         = "RefillOnRaceStart";
+-        s_refill.label       = "Refill Nitro on Race Start";
+-        s_refill.description = "Fills the nitro tank when a race starts, you quit one, you change car or you fast travel.";
++        s_refill.label       = "Recarregar Nitro ao Iniciar Corrida";
++        s_refill.description = "Enche o tanque de nitro quando uma corrida começa, quando você sai de uma, troca de carro ou usa a viagem rápida.";
+         s_refill.value       = g_refill_on_start.load() ? 1 : 0;
+         s_refill.on_change   = on_setting_changed;
+         api->add_setting(g_mod, &s_refill);
+@@ -3820,8 +3821,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_rewind{};
+         s_rewind.size        = sizeof(s_rewind);
+         s_rewind.key         = "RefundOnRewind";
+-        s_rewind.label       = "Refund Nitro on Rewind";
+-        s_rewind.description = "Rewinding gives back the nitro you used since the point you rewind to.";
++        s_rewind.label       = "Devolver Nitro ao Rebobinar";
++        s_rewind.description = "Ao rebobinar, devolve o nitro usado desde o ponto para onde você voltou.";
+         s_rewind.value       = g_refund_on_rewind.load() ? 1 : 0;
+         s_rewind.on_change   = on_setting_changed;
+         api->add_setting(g_mod, &s_rewind);
+@@ -3829,8 +3830,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_rumble{};
+         s_rumble.size        = sizeof(s_rumble);
+         s_rumble.key         = "Rumble";
+-        s_rumble.label       = "Nitro Controller Rumble";
+-        s_rumble.description = "Rumbles the controller while Nitro is active. The game's own rumble isn't affected.";
++        s_rumble.label       = "Vibração do Controle no Nitro";
++        s_rumble.description = "Faz o controle vibrar enquanto o nitro está ativo. A vibração do próprio jogo não muda.";
+         s_rumble.value       = g_rumble.load() ? 1 : 0;
+         s_rumble.on_change   = on_setting_changed;
+         api->add_setting(g_mod, &s_rumble);
+@@ -3838,8 +3839,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+         FH3Setting s_hide{};
+         s_hide.size          = sizeof(s_hide);
+         s_hide.key           = "HudHide";
+-        s_hide.label         = "Hide Nitro Gauge Without Kit (after a restart)";
+-        s_hide.description   = "On (default): the NOS gauge frame is hidden on cars without a Nitrous Kit. Off: an empty frame stays.";
++        s_hide.label         = "Ocultar Medidor sem Kit (após reiniciar)";
++        s_hide.description   = "Ligado (padrão): o medidor de NOS some nos carros sem Kit de Nitro. Desligado: fica uma moldura vazia.";
+         s_hide.value         = g_hud_hide.load() ? 1 : 0;
+         s_hide.on_change     = on_setting_changed;
+         api->add_setting(g_mod, &s_hide);
+@@ -3849,11 +3850,11 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_button{};
+             s_button.size          = sizeof(s_button);
+             s_button.key           = "NitroButton";
+-            s_button.label         = "Nitro Button";
+-            s_button.description   = "Which controller button burns the nitro. Pick one the game doesn't use while driving (LB by default). "
+-                                     "Applies right away.";
+-            static const char* const k_button_names[] = {"LB", "RB", "A", "B", "X", "Y", "LS Click", "RS Click", "D-Pad Up", "D-Pad Down",
+-                                                          "D-Pad Left", "D-Pad Right", "Back", "Start", "LT", "RT"};
++            s_button.label         = "Botão do Nitro";
++            s_button.description   = "Qual botão do controle aciona o nitro. Escolha um que o jogo não use ao dirigir (LB por padrão). "
++                                     "Vale na hora.";
++            static const char* const k_button_names[] = {"LB", "RB", "A", "B", "X", "Y", "Clique LS", "Clique RS", "Direcional Cima", "Direcional Baixo",
++                                                          "Direcional Esquerda", "Direcional Direita", "Back", "Start", "LT", "RT"};
+             static_assert(sizeof(k_button_names) / sizeof(k_button_names[0]) == sizeof(k_buttons) / sizeof(k_buttons[0]), "one name per button");
+             if (api->api_version >= 9) {   // named choices
+                 s_button.kind          = FH3_SETTING_CHOICE;
+@@ -3874,12 +3875,12 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             api->add_setting(g_mod, &s_button);
+ 
+             {   // How the nitro makes the car faster
+-                static const char* const k_methods[2] = {"Engine Power", "FH2 NitroSystem"};
++                static const char* const k_methods[2] = {"Potência do Motor", "NitroSystem do FH2"};
+                 FH3Setting s_bm{};
+                 s_bm.size          = sizeof(s_bm);
+                 s_bm.key           = "BoostMethod";
+-                s_bm.label         = "Boost Method";
+-                s_bm.description   = "How the nitro makes the car faster. Engine Power: more engine torque (the original; it goes through the gears and tyres). FH2 NitroSystem: the speed is pushed along the car's nose, like the FH2 mod (its strength is the FH2 NitroSystem Strength row).";
++                s_bm.label         = "Método de Impulso";
++                s_bm.description   = "Como o nitro deixa o carro mais rápido. Potência do Motor: mais torque no motor (o original; passa pelas marchas e pneus). NitroSystem do FH2: o carro é empurrado na direção do bico, como no mod do FH2 (a força fica na linha Força do NitroSystem do FH2).";
+                 if (api->api_version >= 9) {
+                     s_bm.kind         = FH3_SETTING_CHOICE;
+                     s_bm.choices      = k_methods;
+@@ -3900,12 +3901,12 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             }
+ 
+             if (api->api_version >= 9) {   // Which exhaust effect the flames use
+-                static const char* const k_flames[2] = {"Hot Wheels Boost Flames", "Backfire Flames"};
++                static const char* const k_flames[2] = {"Chamas do Boost Hot Wheels", "Chamas de Estouro"};
+                 FH3Setting s_fe{};
+                 s_fe.size         = sizeof(s_fe);
+                 s_fe.key          = "FlameEffect";
+-                s_fe.label        = "Flame Effect";
+-                s_fe.description  = "Which of the game's exhaust effects the nitro flames use. Hot Wheels Boost Flames: the effect of the Hot Wheels speed boost, drawn the way the game draws it; it keeps working when a muffler is knocked off. Backfire Flames: the original look.";
++                s_fe.label        = "Efeito das Chamas";
++                s_fe.description  = "Qual efeito de escapamento do jogo as chamas do nitro usam. Chamas do Boost Hot Wheels: o efeito do boost de velocidade do Hot Wheels, desenhado como o jogo desenha; continua funcionando quando o silenciador cai. Chamas de Estouro: o visual original.";
+                 s_fe.kind         = FH3_SETTING_CHOICE;
+                 s_fe.choices      = k_flames;
+                 s_fe.choice_count = 2;
+@@ -3918,8 +3919,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+                 FH3Setting s_bl{};
+                 s_bl.size          = sizeof(s_bl);
+                 s_bl.key           = "BoostLook";
+-                s_bl.label         = "Boost Look Intensity";
+-                s_bl.description   = "How strongly the nitro looks like the game's own boost (Flame Effect: Hot Wheels Boost Flames): the crisp white flame, the camera pulling back and the motion blur all follow this. 100% is the game's full boost, 0% turns it off.";
++                s_bl.label         = "Intensidade Visual do Boost";
++                s_bl.description   = "O quanto o nitro se parece com o boost do próprio jogo (Efeito das Chamas: Chamas do Boost Hot Wheels): a chama branca, o recuo da câmera e o desfoque de movimento seguem este valor. 100% é o boost completo do jogo, 0% desliga.";
+                 s_bl.kind          = FH3_SETTING_SLIDER;
+                 s_bl.min           = 0.0f;
+                 s_bl.max           = 1.0f;
+@@ -3935,8 +3936,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+                 FH3Setting s_ps{};
+                 s_ps.size          = sizeof(s_ps);
+                 s_ps.key           = "PushScale";
+-                s_ps.label         = "FH2 NitroSystem Strength";
+-                s_ps.description   = "How hard the FH2 NitroSystem boost method pushes (only used with Boost Method: FH2 NitroSystem). 1.00 (the maximum) is the strength the FH2 mod had; the default is 0.30.";
++                s_ps.label         = "Força do NitroSystem do FH2";
++                s_ps.description   = "A força do empurrão no método NitroSystem do FH2 (só vale com Método de Impulso: NitroSystem do FH2). 1.00 (o máximo) é a força do mod do FH2; o padrão é 0.30.";
+                 s_ps.kind          = FH3_SETTING_SLIDER;
+                 s_ps.min           = 0.05f;
+                 s_ps.max           = 1.0f;
+@@ -3951,9 +3952,9 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_hud{};
+             s_hud.size          = sizeof(s_hud);
+             s_hud.key           = "HudTheme";
+-            s_hud.label         = "HUD Theme";
+-            s_hud.description   = "The colour of the NOS gauge: FH3 (cyan like the gear), FH2 (yellow) or FH2 Fast & Furious (blue-cyan). Applies right away.";
+-            static const char* const k_theme_names[3] = {"FH3 (Gear Cyan)", "FH2 (Yellow)", "FH2 Fast & Furious (Blue)"};
++            s_hud.label         = "Tema do HUD";
++            s_hud.description   = "A cor do medidor de NOS: FH3 (ciano como a marcha), FH2 (amarelo) ou FH2 Velozes e Furiosos (azul-ciano). Vale na hora.";
++            static const char* const k_theme_names[3] = {"FH3 (Ciano da Marcha)", "FH2 (Amarelo)", "FH2 Velozes e Furiosos (Azul)"};
+             if (api->api_version >= 9) {   // named choices
+                 s_hud.kind         = FH3_SETTING_CHOICE;
+                 s_hud.choices      = k_theme_names;
+@@ -3976,8 +3977,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_dur{};
+             s_dur.size          = sizeof(s_dur);
+             s_dur.key           = "Duration";
+-            s_dur.label         = "Nitro Tank Capacity (sec)";
+-            s_dur.description   = "Total seconds of continuous boost available in a full tank (5 s by default).";
++            s_dur.label         = "Capacidade do Tanque de Nitro (s)";
++            s_dur.description   = "Total de segundos de nitro contínuo num tanque cheio (5 s por padrão).";
+             s_dur.kind          = FH3_SETTING_SLIDER;
+             s_dur.min           = 5.0f;
+             s_dur.max           = 60.0f;
+@@ -3991,8 +3992,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_buildup{};
+             s_buildup.size          = sizeof(s_buildup);
+             s_buildup.key           = "BuildupTime";
+-            s_buildup.label         = "Nitro Buildup Time (sec)";
+-            s_buildup.description   = "Time taken to ramp up to full boost torque (Spire default: 0.5s).";
++            s_buildup.label         = "Tempo de Acionamento do Nitro (s)";
++            s_buildup.description   = "Tempo até o nitro chegar ao torque máximo (padrão Spire: 0,5 s).";
+             s_buildup.kind          = FH3_SETTING_SLIDER;
+             s_buildup.min           = 0.1f;
+             s_buildup.max           = 2.0f;
+@@ -4006,8 +4007,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_recharge{};
+             s_recharge.size          = sizeof(s_recharge);
+             s_recharge.key           = "RechargeRate";
+-            s_recharge.label         = "Nitro Recharge Rate";
+-            s_recharge.description   = "Seconds of nitro restored per second while not boosting.";
++            s_recharge.label         = "Taxa de Recarga do Nitro";
++            s_recharge.description   = "Segundos de nitro recuperados por segundo enquanto ele não está em uso.";
+             s_recharge.kind          = FH3_SETTING_SLIDER;
+             s_recharge.min           = 0.0f;
+             s_recharge.max           = 1.0f;
+@@ -4021,8 +4022,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_volume{};
+             s_volume.size          = sizeof(s_volume);
+             s_volume.key           = "SoundVolume";
+-            s_volume.label         = "Nitro Sound Volume";
+-            s_volume.description   = "Volume of the boost and stop sounds. The game's own volume sliders don't change them.";
++            s_volume.label         = "Volume do Som do Nitro";
++            s_volume.description   = "Volume dos sons de acionar e parar o nitro. Os controles de volume do jogo não mudam esses sons.";
+             s_volume.kind          = FH3_SETTING_SLIDER;
+             s_volume.min           = 0.0f;
+             s_volume.max           = 1.0f;
+@@ -4036,8 +4037,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_shake{};
+             s_shake.size          = sizeof(s_shake);
+             s_shake.key           = "CameraShake";
+-            s_shake.label         = "Nitro Camera Shake";
+-            s_shake.description   = "How much the camera shakes while Nitro is active, in the driver, hood, bumper and chase views. 0 turns it off.";
++            s_shake.label         = "Tremor da Câmera no Nitro";
++            s_shake.description   = "O quanto a câmera treme com o nitro ativo, nas câmeras de cockpit, capô, para-choque e perseguição. 0 desliga.";
+             s_shake.kind          = FH3_SETTING_SLIDER;
+             s_shake.min           = 0.0f;
+             s_shake.max           = 1.0f;
+@@ -4051,8 +4052,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_fov{};
+             s_fov.size          = sizeof(s_fov);
+             s_fov.key           = "FovBoost";
+-            s_fov.label         = "Nitro Wider FOV";
+-            s_fov.description   = "How much wider the field of view gets while Nitro is active, in the driver, hood, bumper and chase views. 0 turns it off.";
++            s_fov.label         = "Campo de Visão Maior no Nitro";
++            s_fov.description   = "O quanto o campo de visão abre com o nitro ativo, nas câmeras de cockpit, capô, para-choque e perseguição. 0 desliga.";
+             s_fov.kind          = FH3_SETTING_SLIDER;
+             s_fov.min           = 0.0f;
+             s_fov.max           = 0.3f;
+@@ -4066,8 +4067,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_vig_on{};
+             s_vig_on.size          = sizeof(s_vig_on);
+             s_vig_on.key           = "VignetteEnabled";
+-            s_vig_on.label         = "Nitro Blue Vignette";
+-            s_vig_on.description   = "A pulsing blue vignette at the screen edges while Nitro is active.";
++            s_vig_on.label         = "Vinheta Azul no Nitro";
++            s_vig_on.description   = "Uma vinheta azul pulsando nas bordas da tela enquanto o nitro está ativo.";
+             s_vig_on.value         = g_vig_on.load() ? 1 : 0;
+             s_vig_on.on_change     = on_setting_changed;
+             api->add_setting(g_mod, &s_vig_on);
+@@ -4075,8 +4076,8 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
+             FH3Setting s_sl_on{};
+             s_sl_on.size          = sizeof(s_sl_on);
+             s_sl_on.key           = "SpeedLinesEnabled";
+-            s_sl_on.label         = "Nitro Speed Lines";
+-            s_sl_on.description   = "Thin blue streaks flying out toward the screen edges while Nitro is active, in step with the car's speed, like in Need for Speed Unbound.";
++            s_sl_on.label         = "Linhas de Velocidade no Nitro";
++            s_sl_on.description   = "Riscos azuis finos voando para as bordas da tela com o nitro ativo, no ritmo da velocidade do carro, como em Need for Speed Unbound.";
+             s_sl_on.value         = g_sl_on.load() ? 1 : 0;
+             s_sl_on.on_change     = on_setting_changed;
+             api->add_setting(g_mod, &s_sl_on);
+diff --git a/src/nu_sql.h b/src/nu_sql.h
+index 1fc6745..213d271 100644
+--- a/src/nu_sql.h
++++ b/src/nu_sql.h
+@@ -180,26 +180,35 @@ static void nu_addref(NuBuf *b,unsigned key){
+     nu_adds(b,"_&");nu_addn(b,(long)((NU_STR_HASH<<16)|key));
+ }
+ 
++/* pt-BR: próximo caractere (BMP) de um texto UTF-8; avança *i. Bytes inválidos viram '?'. */
++static unsigned nu_utf8_next(const char *s,int *i){
++    const unsigned char *u=(const unsigned char *)s+*i;
++    if(u[0]<0x80){*i+=1;return u[0];}
++    if((u[0]&0xE0)==0xC0&&(u[1]&0xC0)==0x80){*i+=2;return ((u[0]&0x1Fu)<<6)|(u[1]&0x3Fu);}
++    if((u[0]&0xF0)==0xE0&&(u[1]&0xC0)==0x80&&(u[2]&0xC0)==0x80){*i+=3;return ((u[0]&0x0Fu)<<12)|((u[1]&0x3Fu)<<6)|(u[2]&0x3Fu);}
++    *i+=1;return '?';
++}
++
+ static void nu_addx(NuBuf *b,int tenths){      /* 12 -> "1.2x" */
+     nu_addn(b,tenths/10);nu_adds(b,".");nu_addn(b,tenths%10);nu_adds(b,"x");
+ }
+ 
+-/* The text of one of our keys (ASCII, at most 95 characters), or NULL. `tmp` needs 100 bytes. */
++/* The text of one of our keys (UTF-8, pt-BR, at most 95 bytes), or NULL. `tmp` needs 100 bytes. */
+ static const char *nu_key_text(unsigned key,char *tmp,const NuCfg *cfg){
+-    if(key==NU_KEY_TYPE_NAME)return "Nitrous Kit";
+-    if(key==NU_KEY_TYPE_DESC)return "Nitrous oxide injection. Hold the nitro button while driving; a higher stage pushes harder.";
+-    if(key==NU_KEY_PART_NAME)return "Stock Nitrous Kit";
++    if(key==NU_KEY_TYPE_NAME)return "Kit de Nitro";
++    if(key==NU_KEY_TYPE_DESC)return "Injeção de óxido nitroso. Segure o botão do nitro; quanto maior o estágio, mais forte.";
++    if(key==NU_KEY_PART_NAME)return "Kit de Nitro de Série";
+     if(key>NU_KEY_PART_NAME&&key<NU_KEY_PART_NAME+NU_LEVELS){
+-        static const char *const nm[NU_LEVELS]={"Stock Nitrous Kit","Street Nitrous Kit","Sport Nitrous Kit","Race Nitrous Kit"};
++        static const char *const nm[NU_LEVELS]={"Kit de Nitro de Série","Kit de Nitro de Rua","Kit de Nitro Esportivo","Kit de Nitro de Corrida"};
+         return nm[key-NU_KEY_PART_NAME];
+     }
+     if(key>=NU_KEY_PART_DESC&&key<NU_KEY_PART_DESC+NU_LEVELS){
+         int lvl=(int)(key-NU_KEY_PART_DESC);
+         NuBuf b;nu_begin(&b,tmp,95);
+-        if(!lvl)nu_adds(&b,"No nitrous system fitted.");
++        if(!lvl)nu_adds(&b,"Nenhum sistema de nitro instalado.");
+         else{
+-            nu_adds(&b,"Nitrous, stage ");nu_addn(&b,lvl);nu_adds(&b,": ");nu_addx(&b,cfg->tenths[lvl]);
+-            nu_adds(&b," push, ");nu_addn(&b,cfg->seconds);nu_adds(&b," s tank.");
++            nu_adds(&b,"Nitro, estágio ");nu_addn(&b,lvl);nu_adds(&b,": impulso de ");nu_addx(&b,cfg->tenths[lvl]);
++            nu_adds(&b,", tanque de ");nu_addn(&b,cfg->seconds);nu_adds(&b," s.");
+         }
+         tmp[b.at]=0;
+         return tmp;
+diff --git a/src/nu_upgrade.h b/src/nu_upgrade.h
+index d518f9f..982cb0b 100644
+--- a/src/nu_upgrade.h
++++ b/src/nu_upgrade.h
+@@ -355,8 +355,9 @@ static void nu_build_texts(void) {
+         const char *t = nu_key_text(k, tmp, &nu_cfg);
+         uint16_t *o = nu_texts[k - NU_KEY_FIRST];
+         int i = 0;
+-        if (t) while (t[i] && i < 99) { o[i] = (uint16_t)(unsigned char)t[i]; i++; }
+-        o[i] = 0;
++        int j = 0;   /* pt-BR: t é UTF-8; i conta bytes lidos, j caracteres escritos */
++        if (t) while (t[i] && j < 99) o[j++] = (uint16_t)nu_utf8_next(t, &i);
++        o[j] = 0;
+     }
+ }
+ static const uint16_t *nu_lookup_hook(void *mgr, unsigned table, unsigned key) {
+diff --git a/tests/test_nu.cpp b/tests/test_nu.cpp
+index 0455051..39c4272 100644
+--- a/tests/test_nu.cpp
++++ b/tests/test_nu.cpp
+@@ -161,10 +161,10 @@ int main(void){
+     { unsigned char *p=img+NU_RVA_LOC_LOOKUP,keep=p[0]; static const unsigned char exp[2]={0x48,0x83};
+       p[0]=0xE9; assert(nu_code_matches(NU_RVA_LOC_LOOKUP,exp,2)); p[0]=0x11; assert(!nu_code_matches(NU_RVA_LOC_LOOKUP,exp,2)); p[0]=keep; }
+     /* our texts: the game's lookup finds nothing for our keys, we answer; other keys are untouched */
+-    { const uint16_t *t=nu_lookup_hook(NULL,5,0xA4C0); assert(t[0]=='N'&&t[8]=='K');             /* Nitrous Kit */
++    { const uint16_t *t=nu_lookup_hook(NULL,5,0xA4C0); assert(t[0]=='K'&&t[7]=='N'&&t[12]==0);  /* Kit de Nitro */
+       t=nu_lookup_hook(NULL,5,0xA4C8); assert(t[0]=='S'&&t[4]=='k'&&t[5]==0);                    /* Stock */
+       t=nu_lookup_hook(NULL,5,0xA4CA); assert(t[0]=='S'&&t[6]=='2');                             /* Stage 2 Nitrous */
+-      t=nu_lookup_hook(NULL,5,0xA4D3); assert(t[0]=='N'&&t[15]=='3'&&t[18]=='1'&&t[19]=='.'&&t[20]=='6');    /* "Nitrous, stage 3: 1.6x ..." */
++      t=nu_lookup_hook(NULL,5,0xA4D3); assert(t[0]=='N'&&t[10]==0xE1&&t[15]=='3'&&t[29]=='1'&&t[30]=='.'&&t[31]=='6');    /* "Nitro, estágio 3: impulso de 1.6x ..." (á decodificado) */
+       assert(nu_lookup_hook(NULL,5,0x1234)==real_text&&nu_lookup_hook(NULL,5,0x4321)==empty_text);
+       assert(nu_lookup_hook(NULL,5,0xA470)==empty_text&&nu_lookup_hook(NULL,5,0xA4C4)==empty_text);   /* Wheel Spacers' key / unused key */
+     }
