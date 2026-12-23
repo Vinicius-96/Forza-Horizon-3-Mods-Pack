@@ -8,4 +8,11 @@ Esta pasta tem a mesma estrutura da pasta do jogo (onde fica o azimuth.exe).
 4. Abra o jogo e va em Inicio > MODS.
 
 O DINPUT8.dll (FH3 Mod Platform) e obrigatorio para os outros mods.
+
+ERRO "Imagem Incorreta" (0xc0e90002) ao abrir o jogo:
+O Controle Inteligente de Aplicativos (Smart App Control) do Windows 11 bloqueia
+DLLs sem assinatura digital paga. Os arquivos nao estao corrompidos.
+Desative em: Seguranca do Windows > Controle de aplicativos e navegador >
+Configuracoes do Controle Inteligente de Aplicativos > Desativado.
+Atencao: em algumas versoes do Windows 11 ele so volta a ser ligado reinstalando o Windows.
 Mais informacoes: https://github.com/Vinicius-96/Forza-Horizon-3-Mods-Pack
