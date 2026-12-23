@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
-project(fh3_enhanced_tuning VERSION 0.12.0 LANGUAGES CXX)
+project(fh3_enhanced_tuning VERSION 0.12.0 LANGUAGES CXX RC)
+include(cmake/versao_mod.cmake)
 
 # Enhanced Tuning para FH3: compila com llvm-mingw (x86_64-w64-mingw32-clang++), igual ao FH3 Mod Platform.
 set(CMAKE_CXX_STANDARD 20)
@@ -21,6 +22,8 @@ target_compile_definitions(enhanced_tuning PRIVATE
 target_compile_options(enhanced_tuning PRIVATE -Wall -Wextra -fms-extensions -fno-exceptions "$<$<CONFIG:Release>:-O2>")
 target_link_options(enhanced_tuning PRIVATE -static "$<$<CONFIG:Release>:-s>")
 set_target_properties(enhanced_tuning PROPERTIES OUTPUT_NAME EnhancedTuning PREFIX "")
+mod_identificar(enhanced_tuning NOME "Aprimoramento Avancado" ARQUIVO "EnhancedTuning.dll"
+    DESCRICAO "Aprimoramento Avancado para Forza Horizon 3 (FH3 Mod Platform, somente offline)" AUTOR "Vinicius-96, base: Pantsedit/FH2-EnhancedTuning" LICENCA "GNU GPL v3")
 
 # Teste da matemática (et_calc.h), roda no próprio Windows.
 add_executable(test_calc tests/test_calc.cpp)

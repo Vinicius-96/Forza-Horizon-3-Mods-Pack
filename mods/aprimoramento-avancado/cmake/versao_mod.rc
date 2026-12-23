@@ -1,0 +1,31 @@
+// Identificação (VERSIONINFO) comum às DLLs dos mods. Os valores vêm da compilação (-D), a partir do projeto de cada mod:
+// MOD_V1, MOD_V2, MOD_V3, MOD_VERSAO, MOD_NOME, MOD_ARQUIVO, MOD_DESCRICAO, MOD_AUTOR, MOD_LICENCA
+#include <winver.h>
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     MOD_V1,MOD_V2,MOD_V3,0
+ PRODUCTVERSION  MOD_V1,MOD_V2,MOD_V3,0
+ FILEFLAGSMASK   0x3fL
+ FILEFLAGS       0x0L
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_DLL
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041604b0"
+        BEGIN
+            VALUE "CompanyName",      MOD_AUTOR
+            VALUE "FileDescription",  MOD_DESCRICAO
+            VALUE "FileVersion",      MOD_VERSAO
+            VALUE "InternalName",     MOD_NOME
+            VALUE "LegalCopyright",   MOD_LICENCA
+            VALUE "OriginalFilename", MOD_ARQUIVO
+            VALUE "ProductName",      MOD_NOME
+            VALUE "ProductVersion",   MOD_VERSAO
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x416, 1200
+    END
+END

@@ -1,0 +1,27 @@
+# Compila, testa e valida os mods. Não publica nada e não precisa de segredos.
+# Assinatura: só depois de haver um certificado de uma autoridade confiável (ver BUILD_AND_SIGNING.md). O certificado fica
+# no serviço da autoridade ou nos segredos do repositório, nunca no código.
+name: compilar
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ferramentas (endereços oficiais, SHA-256 conferido)
+        shell: pwsh
+        run: ./infra/BaixarFerramentas.ps1
+      - name: Compilar duas vezes, testar e validar
+        shell: pwsh
+        run: ./infra/Compilar.ps1 -Conferir
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mods-sem-assinatura
+          path: build-infra/saida/
+          if-no-files-found: error

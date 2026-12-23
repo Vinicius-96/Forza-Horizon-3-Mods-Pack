@@ -285,6 +285,9 @@ escapamento) e os sons do nitro. Esses arquivos pertencem à Microsoft / Playgro
 ```
 Forza-Horizon-3-Mods-Pack/
 ├── README.md                        ← esta página
+├── BUILD_AND_SIGNING.md             ← como compilar, instalar e assinar
+├── infra/                           ← scripts de compilar, instalar e diagnosticar
+├── .github/workflows/               ← compilação automática no GitHub
 ├── pronto-para-usar/                ← DLLs prontas, na estrutura da pasta do jogo
 │   ├── LEIA-ME.txt
 │   ├── DINPUT8.dll
@@ -322,7 +325,20 @@ O repositório disponibiliza:
 
 ## Compilar
 
-Cada mod tem o seu `CMakeLists.txt`. Os mods foram compilados com **llvm-mingw** (clang, x86_64) e **CMake**:
+O jeito mais simples, no Windows e sem instalar nada, é usar os scripts da pasta `infra`:
+
+```powershell
+.\infra\BaixarFerramentas.ps1      # só na primeira vez: compilador e CMake oficiais, com SHA-256 conferido
+.\infra\Compilar.ps1 -Conferir     # compila todos, testa e confere se o resultado se repete
+```
+
+As DLLs saem em `build-infra\saida`. O GitHub faz o mesmo a cada mudança no código. Os detalhes estão em
+[`BUILD_AND_SIGNING.md`](BUILD_AND_SIGNING.md).
+
+> As DLLs do Aprimoramento Avançado e do Sistema Nitro em `pronto-para-usar` foram geradas antes desses scripts. Por isso o SHA-256
+> delas é diferente do que você obtém ao compilar.
+
+Também dá para compilar um mod de cada vez, à mão. Cada mod tem o seu `CMakeLists.txt`, menos o Sistema Nitro. Os mods foram compilados com **llvm-mingw** (clang, x86_64) e **CMake**:
 
 ```
 cmake -S mods/dev-menu -B build/dev-menu -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release ^
@@ -330,7 +346,7 @@ cmake -S mods/dev-menu -B build/dev-menu -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE
 cmake --build build/dev-menu
 ```
 
-O Sistema Nitro é compilado com **Zig**: `mods/sistema-nitro/BUILD_WINDOWS.cmd` (veja o `README.md` dele).
+O Sistema Nitro também pode ser compilado com **Zig**: `mods/sistema-nitro/BUILD_WINDOWS.cmd` (veja o `README.md` dele).
 
 ## Desinstalação
 

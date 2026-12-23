@@ -1,0 +1,11 @@
+// Identificação da DLL. Mude a versão aqui junto com a do nitro_mod.cpp e do CHANGELOG.md.
+#define MOD_V1 1
+#define MOD_V2 1
+#define MOD_V3 0
+#define MOD_VERSAO "1.1.0-rc3"
+#define MOD_NOME "Sistema Nitro"
+#define MOD_ARQUIVO "NitroSystemII.dll"
+#define MOD_DESCRICAO "Sistema Nitro para Forza Horizon 3 (NitroSystem II modificado, FH3 Mod Platform, somente offline)"
+#define MOD_AUTOR "Levilente, qiangqiang101, Bartholomew Ho; modificado por Vinicius-96"
+#define MOD_LICENCA "MIT License"
+#include "versao_mod.rc"

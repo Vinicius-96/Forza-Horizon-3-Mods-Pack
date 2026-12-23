@@ -5,3 +5,7 @@ build-*/
 # arquivos que os mods criam ao rodar
 /fh3-mods/
 *.log
+# ferramentas e saídas da pasta infra
+/tools/
+/build-infra/
+/backups/
