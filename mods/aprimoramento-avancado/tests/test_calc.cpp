@@ -292,7 +292,7 @@ int main() {
         CHECK(!c.valid);
         float lowest = 1.0f;
         for (int i = 0; i < 2000; ++i) { const float f = feed(c, 4, 1); if (c.valid && f < lowest) lowest = f; }
-        CHECK(c.valid && near(c.last_mean, 4.0f, 0.02f) && near(c.period, 7.0f, 0.02f) && c.last_max_gap == 6);
+        CHECK(c.valid && near(c.last_rate, 1640.0f, 40.0f) && near(c.period, 7.0f, 0.02f) && c.last_max_gap == 6);
         CHECK(lowest == 1.0f && c.diag_air == 0 && !c.air);
         std::printf("rodas: rajada a cada %.1f ticks, no ar depois de %d ticks sem rajada\n", c.period, c.air_after());
         auto align = [&] { while (phase % 7) feed(c, 4, 1); };   // começa logo depois de uma rajada
@@ -354,6 +354,40 @@ int main() {
         for (int i = 0; i < 44; ++i) c.update(0, 1.0f / 360);
         CHECK(c.air);
     }
+    // 24b) 0.12.1: sinal conferido por segundo. No jogo (log de 25/12 20:22) o fim do tick roda ~260 vezes por segundo, com
+    //      ~30 contatos a cada 5 ticks (6 por tick, ~1.560 por segundo): a conta por tick recusava; agora vale em 1 s.
+    for (int hz : {210, 260, 360, 420}) {
+        et::ContactTracker c;
+        const float dt = 1.0f / hz;
+        const int per = hz / 60 > 0 ? hz / 60 : 1;                 // uma rajada por quadro, a 60 fps
+        const uint32_t burst = uint32_t(1560.0f * per / hz + 0.5f);
+        int n = 0;
+        while (!c.valid && n < hz * 5) { ++n; c.update(n % per == 0 ? burst : 0u, dt); }
+        CHECK(c.valid && n <= hz + 1);
+        for (int i = 0; i < hz * 3; ++i) { ++n; c.update(n % per == 0 ? burst : 0u, dt); }
+        CHECK(!c.air && !c.hop && c.diag_hops == 0 && c.wheels > 3.5f && c.wheels < 5.0f);
+        std::printf("rodas a %d ticks/s: sinal conferido, %.0f contatos/s\n", hz, c.last_rate);
+    }
+    // 24c) 0.12.1: 2 rodas no chão ou sinal em dobro continuam recusados em qualquer ritmo de ticks
+    for (int hz : {210, 260, 420})
+        for (float rate : {720.0f, 2880.0f}) {
+            et::ContactTracker c;
+            const int per = hz / 60;
+            for (int i = 1; i < hz * 5; ++i) c.update(i % per == 0 ? uint32_t(rate * per / hz + 0.5f) : 0u, 1.0f / hz);
+            CHECK(!c.valid);
+        }
+    // 24d) 0.12.1: a marca do carro do jogador entra em todo valor, também nos multiplicados (2,0 exato não é assinatura)
+    for (float torque : et::kTorqueChoices)
+        for (float grip : et::kGripChoices) {
+            const et::Spec stock{1.0f, 1.0f, 1.0f};
+            et::Spec s = stock;
+            CHECK(!et::apply(s, torque, grip));
+            const et::Spec plain = s;
+            et::mark(s);
+            CHECK(s.torque > plain.torque && s.front_long > plain.front_long && s.rear_long > plain.rear_long);
+            CHECK(near(s.torque, plain.torque, 1e-6f) && near(s.front_long, plain.front_long, 1e-6f));
+            CHECK(et::same(s, s) && !et::same(s, plain));
+        }
     // 25) 0.7.0, cola na pista: nunca empurra para cima; nível 0 não faz nada.
     {
         const float dt = 1.0f / 360;
@@ -431,6 +465,61 @@ int main() {
         for (int i = 0; i < 5; ++i, ms += 3) ground = g.update(&car, v, 1, dt, ms);
         CHECK(ground);
         CHECK(g.update(&car, v, -1, dt, ms));   // sem eixo: no chão
+    }
+    // 28) 0.12.2: reconhecer o carro do jogador na pista pelos valores que o mod escreveu na montagem
+    {
+        et::BuiltCars t;
+        const et::Spec stock{0.9f, 0.995f, 0.998f};
+        auto built = [&](int32_t garage, float torque, float grip) {
+            et::BuiltCar b{2616, garage, stock, stock};
+            et::apply(b.written, torque, grip);
+            et::mark(b.written);
+            return b;
+        };
+        CHECK(et::car_model(2616010) == 2616 && et::car_model(2616) == 2616 && et::car_model(567) == 567);
+        t.add(built(2, 1.5f, 3.0f));
+        t.add(built(9, 1.0f, 1.0f));
+        const et::BuiltCar* b = t.find(2616, built(2, 1.5f, 3.0f).written, true);
+        CHECK(b && b->garage == 2 && et::same(b->stock, stock));
+        CHECK(!t.find(2616, stock, true) && !t.find(2616, stock, false));   // emprestado ou IA do mesmo modelo: fábrica exata
+        CHECK(!t.find(2101, built(2, 1.5f, 3.0f).written, true));
+        et::Spec boosted = built(2, 1.5f, 3.0f).written;                      // nitro aceso: o torque da dinâmica não bate
+        boosted.torque *= 2.2f;
+        CHECK(!t.find(2616, boosted, true) && t.find(2616, boosted, false));
+        // o jogo recopiou os valores da montagem com o mod desligado: põe os de fábrica de novo; no resto do tempo, nada a fazer
+        const et::Spec was = built(2, 1.5f, 3.0f).written;
+        et::Spec off = stock;
+        et::mark(off);
+        CHECK(et::built_again(was, was, off) && !et::built_again(off, was, off) && !et::built_again(was, was, was));
+        CHECK(et::built_again(boosted, was, off));   // nitro aceso: a tração denuncia
+        // repetir não enche a tabela, e o repetido passa a ser o mais novo
+        t.add(built(9, 1.5f, 3.0f));
+        CHECK(t.count == 3 && t.find(2616, built(2, 1.5f, 3.0f).written, true)->garage == 9);
+        t.add(built(2, 1.5f, 3.0f));
+        CHECK(t.count == 3 && t.find(2616, built(2, 1.5f, 3.0f).written, true)->garage == 2);
+        for (int i = 0; i < 200; ++i) { et::BuiltCar o = built(100 + i, 2.0f, 1.0f); o.model = 3000 + i; t.add(o); }
+        CHECK(t.count == et::BuiltCars::kMax && !t.find(2616, built(2, 1.5f, 3.0f).written, true) &&
+              t.find(3199, built(299, 2.0f, 1.0f).written, true)->garage == 299);
+    }
+    // 29) 0.12.2: torque trocado na hora junto com o nitro (a mesma lógica de update_torque do NitroSystem II)
+    {
+        struct Nitro {
+            bool on = false, scaling = false; float base = 0, value = 0;
+            void tick(float& f) {
+                if (scaling) { if (f != value) base = f; if (!on) { f = base; scaling = false; return; } }
+                else { if (!on) return; scaling = true; base = f; }
+                value = base * 2.2f; f = value;
+            }
+        } n;
+        const float factory = 0.9f, mod = 1.35f;
+        float f = mod;
+        auto tick = [&](bool change, float want) { n.tick(f); if (change) CHECK(et::set_live(f, want)); };
+        tick(true, factory); CHECK(f == factory);                               // F7 com o nitro apagado: no mesmo tick
+        n.on = true; tick(false, 0); CHECK(near(f, factory * 2.2f));
+        tick(true, mod); tick(false, 0); CHECK(near(f, mod * 2.2f));            // F7 com o nitro aceso: um tick depois
+        tick(true, factory); n.on = false; tick(false, 0); CHECK(f == factory); // apagou logo depois: sobra só a fábrica
+        float bad = 0.0f, nan = std::nanf("");
+        CHECK(!et::set_live(bad, 1.0f) && bad == 0.0f && !et::set_live(nan, 1.0f) && !et::set_live(f, 1e9f) && f == factory);
     }
     for (float g : et::kGripChoices)
         std::printf("grip %.1fx: +%.1f g (devagar) a +%.1f g (200 km/h+) no CG, tração/frenagem %.1fx\n", g,

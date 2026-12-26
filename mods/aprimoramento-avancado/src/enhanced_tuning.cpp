@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -42,7 +43,7 @@
 #include <string>
 
 #ifndef ET_VERSION
-#define ET_VERSION "0.12.0"
+#define ET_VERSION "0.12.2"
 #endif
 
 namespace {
@@ -51,7 +52,6 @@ const FH3ModApi* g_api = nullptr;
 FH3Mod* g_mod          = nullptr;
 HANDLE g_stop          = nullptr;
 HANDLE g_thread        = nullptr;
-HANDLE g_job_thread    = nullptr;   // 0.8.1: busca das cópias do spec
 std::wstring g_ini;    // fh3-mods\EnhancedTuning.ini
 
 constexpr int kTorqueCount = sizeof et::kTorqueChoices / sizeof et::kTorqueChoices[0];
@@ -69,6 +69,7 @@ int g_torque_part = -1;             // peça "Torque do motor" no platform (idem
 int g_aero_part = -1;               // peça "Aerodinâmica Ativa" no platform (idem)
 std::atomic<int> g_glue{0};   // cola na pista, 0 a 3; 0.11.0: estágio da peça no carro do jogador
 std::atomic<int> g_log_budget{150};
+std::atomic<int> g_event_budget{60};   // 0.12.1: linhas raras que saem mesmo com o registro de diagnóstico desligado
 uint32_t g_hotkey_vk = VK_F7, g_hotkey_mods = 0, g_hotkey_pad = 0;
 
 void say(const char* fmt, ...) {
@@ -94,7 +95,9 @@ bool mem_write(void* at, const void* in, size_t n) {
 
 // ---- ini ----
 int ini_int(const wchar_t* sec, const wchar_t* key, int def) { return (int)GetPrivateProfileIntW(sec, key, def, g_ini.c_str()); }
+// 0.12.1: só grava o que mudou (até a 0.12.0 cada clique regravava o arquivo 9 vezes).
 void ini_put_int(const wchar_t* sec, const wchar_t* key, int v) {
+    if (ini_int(sec, key, INT_MIN) == v) return;
     wchar_t buf[24];
     std::swprintf(buf, 24, L"%d", v);
     WritePrivateProfileStringW(sec, key, buf, g_ini.c_str());
@@ -110,14 +113,19 @@ void load_settings() {
 
 void save_settings() {
     ini_put_int(L"EnhancedTuning", L"Ativado", g_enabled ? 1 : 0);
-    WritePrivateProfileStringW(L"EnhancedTuning", L"Torque", nullptr, g_ini.c_str());   // 0.10.0: agora é peça da oficina
-    WritePrivateProfileStringW(L"EnhancedTuning", L"Grip", nullptr, g_ini.c_str());   // 0.9.0: agora é peça da oficina
-    WritePrivateProfileStringW(L"EnhancedTuning", L"Cola", nullptr, g_ini.c_str());   // 0.11.0: agora é peça da oficina
     ini_put_int(L"EnhancedTuning", L"DebugLog", g_debug ? 1 : 0);
-    WritePrivateProfileStringW(L"EnhancedTuning", L"ProtecaoCapotamento", nullptr, g_ini.c_str());   // não existe mais
     ini_put_int(L"Atalho", L"Tecla", (int)g_hotkey_vk);
     ini_put_int(L"Atalho", L"Modificadores", (int)g_hotkey_mods);
     ini_put_int(L"Atalho", L"Controle", (int)g_hotkey_pad);
+}
+
+// Chaves de versões antigas (torque, grip e cola viraram peças da oficina; a proteção não existe mais): uma vez, ao carregar.
+void drop_old_settings() {
+    for (const wchar_t* key : {L"Torque", L"Grip", L"Cola", L"ProtecaoCapotamento"}) {
+        wchar_t v[8] = L"";
+        if (GetPrivateProfileStringW(L"EnhancedTuning", key, L"", v, 8, g_ini.c_str()) > 0)
+            WritePrivateProfileStringW(L"EnhancedTuning", key, nullptr, g_ini.c_str());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -142,8 +150,7 @@ const Guard kGuards[] = {
 using LoaderFn = uint64_t (*)(void*, void*, void*, void*, void*, uint64_t, uint64_t, uint64_t);
 LoaderFn g_loader = nullptr, g_bench_loader = nullptr;
 
-
-// 0.11.5: pelo sistema (mem_read/mem_write): retune_live usa o spec guardado, que o jogo pode já ter liberado
+// 0.11.5: pelo sistema (mem_read/mem_write): um endereço que o jogo já liberou só devolve false
 bool read_spec(const char* p, et::Spec& s) {
     return mem_read(p + et::OFF_TORQUE, &s.torque, 4) && mem_read(p + et::OFF_FRONT_LONG, &s.front_long, 4) &&
            mem_read(p + et::OFF_REAR_LONG, &s.rear_long, 4);
@@ -154,164 +161,74 @@ bool write_spec(char* p, const et::Spec& s) {
            mem_write(p + et::OFF_REAR_LONG, &s.rear_long, 4);
 }
 
-// 0.8.0: desligar/ligar na hora. O mod guarda o spec do último carro do jogador construído, os valores de fábrica e os
-// que escreveu. Ao ligar/desligar (ou trocar torque/grip) reescreve esse spec, mas só se os 3 valores ainda forem
-// exatamente os que o mod escreveu (senão o jogo já reconstruiu/liberou o spec: esquece e espera a próxima construção).
-// 0.8.1: o teste da 0.8.0 mostrou que reescrever o spec não basta: o jogo copia o spec na montagem e a física usa a cópia.
-// Então o mod procura na memória do jogo (heap, só leitura/escrita) as cópias: os 3 valores que ele escreveu nas mesmas
-// distâncias (+0x15C torque, +0x5C0/+0x5C8 tração), ou só o par de tração (+0x5C0/+0x5C8), e troca pelos novos.
-// Para essa assinatura ser só do carro do jogador, "de fábrica" vira fábrica + 1 ulp (diferença de 1 em 10 milhões):
-// um carro da IA do mesmo modelo tem a fábrica exata e não é tocado.
-struct LiveSpec { char* p; int id; int32_t garage; et::Spec stock, written; };
-LiveSpec g_live{};
-SRWLOCK g_live_lock = SRWLOCK_INIT;
+// ---- ligar, desligar e trocar de peça na hora ----
+// Da 0.8.1 à 0.12.1 o mod procurava na memória do jogo inteira as cópias do spec. Era lento (22 s) e na prática não servia: na
+// sessão de 25/12 21:16 o spec guardado já tinha sido descartado pelo jogo e o torque de 1,5x continuou depois do F7.
+// 0.12.2: nada de busca. O velocímetro diz qual é o carro do jogador; o mod o reconhece pelos valores que escreveu na montagem
+// (g_built) e, no fim do tick, troca o torque e a tração na dinâmica do carro (et::kDynTorque, et::kDynLong).
+SRWLOCK g_live_lock = SRWLOCK_INIT;      // guarda g_built, g_player e g_target
+et::BuiltCars g_built;                   // carros do jogador montados nesta sessão
+std::atomic<uint32_t> g_build_gen{0};    // sobe a cada montagem de um carro do jogador
+std::atomic<bool> g_live_ok{false};      // os bytes que provam os campos da dinâmica conferem
 
-// Marca: valor igual ao de fábrica sobe 1 ulp (só no carro do jogador).
-void mark_spec(et::Spec& s, const et::Spec& stock) {
-    auto m = [](float& v, float st) { if (v == st) v = std::nextafter(st, 1e30f); };
-    m(s.torque, stock.torque); m(s.front_long, stock.front_long); m(s.rear_long, stock.rear_long);
+struct PlayerCar { uintptr_t iface = 0; et::BuiltCar car; };   // iface = interface da dinâmica (dinâmica + 0x4B0)
+PlayerCar g_player;                      // iface 0 = nenhum carro seu reconhecido
+struct LiveTarget { uintptr_t iface = 0; et::Spec want{}, built{}; };   // built = o que o mod escreveu na montagem
+LiveTarget g_target;
+std::atomic<uint32_t> g_target_seq{0};   // sobe quando g_target muda ou o carro é reconhecido de novo
+
+// Multiplicadores das peças instaladas no carro (estágio desconhecido ou peça não registrada = de fábrica).
+struct CarParts { float torque, grip; };
+float torque_of(int stage) { return et::kTorqueChoices[et::torque_stage(stage)]; }
+float grip_of(int stage) { return et::kGripChoices[et::grip_stage(stage)]; }
+// 0.12.1: as peças DESTE carro da garagem. Até a 0.12.0 a troca na hora usava as do último aviso do platform, que logo
+// depois de trocar de carro ainda podiam ser as do carro anterior.
+CarParts parts_of_garage(int32_t garage) {
+    return {torque_of(g_torque_part >= 0 ? g_api->upgrade_stage(g_mod, g_torque_part, garage) : 0),
+            grip_of(g_tire_part >= 0 ? g_api->upgrade_stage(g_mod, g_tire_part, garage) : 0)};
 }
 
-// ---- busca das cópias do spec (thread própria; um pedido por vez, vale o último) ----
-struct CopyJob { et::Spec from, to; int id; char* skip; char why[96]; };
-CopyJob g_job{};
-bool g_job_pending = false;
-SRWLOCK g_job_lock = SRWLOCK_INIT;
-HANDLE g_job_event = nullptr;
-
-bool same_u32(const char* p, float v) { uint32_t a, b; std::memcpy(&a, p, 4); std::memcpy(&b, &v, 4); return a == b; }
-
-struct ScanOut { int full, pair, fail; size_t bytes; };
-
-bool stop_asked() { return g_stop && WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0; }
-
-// 0.11.5: a região é lida em blocos de 64 KB para um buffer do mod (ReadProcessMemory) e só as cópias achadas são
-// escritas (WriteProcessMemory). Até a 0.11.4 a busca lia a memória do jogo direto e contava com o __try, que não
-// funciona neste compilador: se o jogo liberasse um pedaço no meio da busca, o jogo fechava.
-constexpr size_t kScanChunk = 64 * 1024, kSpecSpan = 0x5CC;   // uma cópia do spec ocupa 0x5CC bytes a partir do começo
-char* g_scan_buf = nullptr;                                     // só na thread da busca (VirtualAlloc: fora do heap)
-
-bool scan_region(char* base, size_t size, const CopyJob& j, ScanOut& o) {
-    if (size <= kSpecSpan) return true;
-    for (size_t off = 0; off + kSpecSpan < size; off += kScanChunk) {
-        if (stop_asked()) return false;
-        const size_t n = std::min(kScanChunk + kSpecSpan, size - off);
-        if (!mem_read(base + off, g_scan_buf, n)) { ++o.fail; continue; }   // liberado durante a busca: pula
-        for (size_t p = 0; p < kScanChunk && p + kSpecSpan < n; p += 4) {
-            const char* const q = g_scan_buf + p;
-            if (!same_u32(q + 0x5C0, j.from.front_long) || !same_u32(q + 0x5C8, j.from.rear_long)) continue;
-            char* const at = base + off + p;
-            if (at == j.skip) continue;   // o spec original já foi tratado
-            const bool full = same_u32(q + 0x15C, j.from.torque);
-            const bool ok = (!full || mem_write(at + et::OFF_TORQUE, &j.to.torque, 4)) &&
-                            mem_write(at + et::OFF_FRONT_LONG, &j.to.front_long, 4) &&
-                            mem_write(at + et::OFF_REAR_LONG, &j.to.rear_long, 4);
-            if (!ok) ++o.fail;
-            else if (full) ++o.full;
-            else ++o.pair;
-        }
-    }
-    return true;
-}
-
-void run_copy_job(const CopyJob& j) {
-    const DWORD t0 = GetTickCount();
-    ScanOut o{};
-    if (!g_scan_buf) g_scan_buf = static_cast<char*>(VirtualAlloc(nullptr, kScanChunk + kSpecSpan, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-    if (!g_scan_buf) { say("%s: sem memória para a busca das cópias; vale na próxima montagem do carro", j.why); return; }
-    MEMORY_BASIC_INFORMATION mbi;
-    char* a = nullptr;
-    while (VirtualQuery(a, &mbi, sizeof mbi) == sizeof mbi) {
-        char* const next = static_cast<char*>(mbi.BaseAddress) + mbi.RegionSize;
-        if (mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
-            (mbi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) && mbi.AllocationBase != g_scan_buf) {   // o buffer da busca não
-            if (!scan_region(static_cast<char*>(mbi.BaseAddress), mbi.RegionSize, j, o)) return;   // o jogo está fechando
-            o.bytes += mbi.RegionSize;
-        }
-        if (next <= a) break;
-        a = next;
-    }
-    say("%s: cópias do carro %d na memória do jogo: %d com torque e tração, %d só com tração (%.1f GB lidos em %lu ms%s)%s", j.why,
-        j.id, o.full, o.pair, double(o.bytes) / 1073741824.0, GetTickCount() - t0, o.fail ? ", alguma região sumiu no meio" : "",
-        (o.full || o.pair) ? "" : "; nada achado: vale na próxima montagem do carro");
-}
-
-DWORD WINAPI copy_worker(LPVOID) {
-    HANDLE wait[2] = {g_job_event, g_stop};
-    for (;;) {
-        if (WaitForMultipleObjects(2, wait, FALSE, INFINITE) != WAIT_OBJECT_0) return 0;
-        for (;;) {
-            AcquireSRWLockExclusive(&g_job_lock);
-            const bool have = g_job_pending;
-            const CopyJob j = g_job;
-            g_job_pending = false;
-            ReleaseSRWLockExclusive(&g_job_lock);
-            if (!have) break;
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            run_copy_job(j);
-            if (stop_asked()) return 0;   // 0.11.5: o encerramento não espera uma busca de vários GB terminar
-        }
-    }
-}
-
-void post_copy_job(const et::Spec& from, const et::Spec& to, int id, char* skip, const char* why) {
-    if (!g_job_event) return;
-    AcquireSRWLockExclusive(&g_job_lock);
-    if (g_job_pending) {
-        g_job.to = to;   // pedido anterior ainda na fila: a memória ainda tem o "from" dele
-    } else {
-        g_job.from = from; g_job.to = to;
-    }
-    g_job.id = id; g_job.skip = skip;
-    std::snprintf(g_job.why, sizeof g_job.why, "%s", why);
-    g_job_pending = true;
-    ReleaseSRWLockExclusive(&g_job_lock);
-    SetEvent(g_job_event);
-}
-
-bool same_spec(const et::Spec& a, const et::Spec& b) {
-    return a.torque == b.torque && a.front_long == b.front_long && a.rear_long == b.rear_long;
-}
+bool debug_line() { return g_debug && g_log_budget.fetch_sub(1) > 0; }
+bool event_line() { return g_debug || g_event_budget.fetch_sub(1) > 0; }
 
 // Valores que o carro deve ter agora (de fábrica com o mod desligado). nullptr = ok; senão o motivo de não mexer.
-const char* target_spec(const et::Spec& stock, et::Spec& out);
-
-void retune_live(const char* why) {
-    AcquireSRWLockExclusive(&g_live_lock);
-    LiveSpec l = g_live;
-    const char* result = nullptr;
-    if (!l.p) {
-        result = "nenhum carro seu montado ainda; vale na próxima construção";
-    } else {
-        et::Spec cur{}, want{};
-        if (!read_spec(l.p, cur) || !same_spec(cur, l.written)) {
-            g_live.p = nullptr;
-            result = "o jogo já remontou o carro; vale na próxima construção";
-        } else if (const char* bad = target_spec(l.stock, want)) {
-            result = bad;
-        } else if (!write_spec(l.p, want)) {
-            g_live.p = nullptr;
-            result = "não consegui escrever; vale na próxima construção";
-        } else {
-            post_copy_job(l.written, want, l.id, l.p, why);
-            g_live.written = want;
-            char buf[160];
-            std::snprintf(buf, sizeof buf, "carro %d agora: torque %.3f, tração %.3f/%.3f (fábrica %.3f, %.3f/%.3f)", l.id,
-                          want.torque, want.front_long, want.rear_long, l.stock.torque, l.stock.front_long, l.stock.rear_long);
-            ReleaseSRWLockExclusive(&g_live_lock);
-            say("%s: %s", why, buf);
-            return;
-        }
-    }
-    ReleaseSRWLockExclusive(&g_live_lock);
-    say("%s: %s", why, result);
+const char* target_spec(const et::Spec& stock, const CarParts& parts, et::Spec& out) {
+    out = stock;
+    if (active())
+        if (const char* bad = et::apply(out, parts.torque, parts.grip)) return bad;   // não acontece: passou na construção
+    et::mark(out);
+    return nullptr;
 }
 
-// Outro carro (IA, emprestado) montado no mesmo spec: esquece.
-void forget_spec(const char* spec) {
-    AcquireSRWLockExclusive(&g_live_lock);
-    if (g_live.p == spec) g_live.p = nullptr;
-    ReleaseSRWLockExclusive(&g_live_lock);
+SRWLOCK g_retune_lock = SRWLOCK_INIT;   // uma troca por vez: a última a ler as peças é a última a escrever
+
+// Calcula o torque e a tração que o carro do jogador deve ter agora e deixa para o próximo tick da física aplicar.
+void retune_live(const char* why) {
+    AcquireSRWLockExclusive(&g_retune_lock);
+    AcquireSRWLockShared(&g_live_lock);
+    const PlayerCar p = g_player;
+    ReleaseSRWLockShared(&g_live_lock);
+    char result[220] = "";
+    bool quiet = false;
+    et::Spec want{};
+    if (!g_live_ok) {
+        std::snprintf(result, sizeof result, "torque e tração valem na próxima montagem do carro (outra versão do jogo?)");
+    } else if (!p.iface) {
+        std::snprintf(result, sizeof result, "nenhum carro seu na pista agora; torque e tração valem assim que ele aparecer");
+    } else if (const char* bad = target_spec(p.car.stock, parts_of_garage(p.car.garage), want)) {   // fora da trava: o platform tem as dele
+        std::snprintf(result, sizeof result, "%s de fábrica fora da faixa esperada; nada alterado", bad);
+    } else {
+        AcquireSRWLockExclusive(&g_live_lock);
+        const bool current = g_player.iface == p.iface;   // trocou de carro neste instante: o velocímetro chama de novo
+        quiet = g_target.iface == p.iface && et::same(g_target.want, want);
+        if (current) { g_target = {p.iface, want, p.car.written}; ++g_target_seq; }
+        ReleaseSRWLockExclusive(&g_live_lock);
+        std::snprintf(result, sizeof result, "carro %d (garagem %d): torque %.3f, tração %.3f/%.3f no próximo tick (fábrica %.3f, %.3f/%.3f)",
+                      p.car.model, (int)p.car.garage, want.torque, want.front_long, want.rear_long, p.car.stock.torque,
+                      p.car.stock.front_long, p.car.stock.rear_long);
+    }
+    ReleaseSRWLockExclusive(&g_retune_lock);
+    if (!quiet || debug_line()) say("%s: %s", why, result);
 }
 
 int read_car_id(const void* p) {
@@ -320,19 +237,12 @@ int read_car_id(const void* p) {
     return (id >= 100 && id < 100000000) ? id : 0;   // ids do Data_Car começam em 249
 }
 
-// Multiplicadores das peças instaladas no carro (estágio desconhecido ou peça não registrada = de fábrica).
-float torque_of(int stage) { return et::kTorqueChoices[et::torque_stage(stage)]; }
-float grip_of(int stage) { return et::kGripChoices[et::grip_stage(stage)]; }
-
-bool debug_line() { return g_debug && g_log_budget.fetch_sub(1) > 0; }
-
 void tune_built_car(char* spec, const void* id_ptr) {
     const int id = read_car_id(id_ptr);
-    if (!id) { forget_spec(spec); return; }
+    if (!id) return;
     // O platform diz se é o carro do jogador (IA do mesmo modelo, carros emprestados e de exibição = 0).
     const int32_t garage = g_api->upgrade_garage_for_car(id, FH3MOD_CAR_MAKE_DRIVEN);
     if (garage <= 0) {
-        forget_spec(spec);
         if (debug_line()) say("carro %d construído: não é do jogador (IA/emprestado); de fábrica", id);
         return;
     }
@@ -341,29 +251,16 @@ void tune_built_car(char* spec, const void* id_ptr) {
     et::Spec s{};
     if (!read_spec(spec, s)) { say("carro %d: não consegui ler o spec; nada alterado", id); return; }
     const et::Spec stock = s;
+    const bool on = active();
+    const char* const bad = on ? et::apply(s, torque, grip) : nullptr;   // desligado: de fábrica, só com a marca
+    et::mark(s);
+    if (bad) { say("carro %d (garagem %d): %s de fábrica fora da faixa esperada; NADA alterado neste carro", id, (int)garage, bad); return; }
+    if (!write_spec(spec, s)) { say("carro %d: não consegui escrever o spec; nada alterado", id); return; }
     AcquireSRWLockExclusive(&g_live_lock);
-    g_live = {spec, id, garage, stock, stock};
-    if (!active()) {   // desligado: fábrica + 1 ulp (para ligar na hora depois achar as cópias deste carro)
-        et::Spec m = stock;
-        mark_spec(m, stock);
-        if (write_spec(spec, m)) g_live.written = m; else g_live.p = nullptr;
-        ReleaseSRWLockExclusive(&g_live_lock);
-        return;
-    }
-    if (const char* bad = et::apply(s, torque, grip)) {
-        ReleaseSRWLockExclusive(&g_live_lock);
-        say("carro %d (garagem %d): %s de fábrica fora da faixa esperada; NADA alterado neste carro", id, (int)garage, bad);
-        return;
-    }
-    mark_spec(s, stock);   // torque/grip 1x: igual à fábrica, marca também
-    if (!write_spec(spec, s)) {
-        g_live.p = nullptr;
-        ReleaseSRWLockExclusive(&g_live_lock);
-        say("carro %d: não consegui escrever o spec; nada alterado", id);
-        return;
-    }
-    g_live.written = s;
+    g_built.add({et::car_model(id), garage, stock, s});
     ReleaseSRWLockExclusive(&g_live_lock);
+    ++g_build_gen;   // o velocímetro reconhece o carro de novo (e aí vale o ligado/desligado daquele momento)
+    if (!on) return;
     if (debug_line())
         say("carro %d (garagem %d): peças: torque %.1fx (%.3f->%.3f), aderência %.1fx, tração/frenagem %.1fx; pneus (lateral), downforce e CG de fábrica",
             id, (int)garage, torque, stock.torque, s.torque, grip, et::long_scale(grip));
@@ -375,6 +272,31 @@ uint64_t loader_detour(void* spec, void* a2, void* id_ptr, void* a4, void* a5, u
     return ret;
 }
 
+// 0.12.1: na lista de peças da oficina o jogo faz o mesmo teste sozinho, 1 s depois de o cursor parar numa peça. O platform só
+// diz a peça em destaque (upgrade_stage) nos primeiros 300 ms, então o teste saía com a peça antiga: parado no Torque 1,5x ou
+// 2x a velocidade final era a de antes. O mod marca quando o teste é o da oficina (a chamada em game+0x16FA7F4) e aí usa a peça
+// em destaque enquanto o cursor fica nela. Na tela de tunagem (outra chamada, game+0x16FA668) vale só a peça instalada.
+// 0.12.2: na 0.12.1 as duas chamadas estavam trocadas (registro de 25/12 21:06: parado no 2x, o teste saiu com 1,5x).
+constexpr uint32_t kShopBenchRva = 0x16FA7F4;   // CALL game+0x12570E0 dentro de game+0x16FA680
+const unsigned char kShopBenchBytes[5] = {0xE8, 0xE7, 0xC8, 0xB5, 0xFF};
+using ShopBenchFn = uint64_t (*)(void*, void*, void*, void*);
+ShopBenchFn g_shop_bench = nullptr;
+std::atomic<DWORD> g_shop_thread{0};   // a thread que está no teste da oficina (o jogo monta o carro do teste nela mesma)
+
+uint64_t shop_bench_detour(void* a, void* b, void* c, void* d) {
+    g_shop_thread = GetCurrentThreadId();
+    const uint64_t ret = g_shop_bench(a, b, c, d);
+    g_shop_thread = 0;
+    return ret;
+}
+
+int bench_stage(int part, int32_t garage, bool shop) {
+    if (part < 0) return 0;
+    if (shop && uint32_t(garage) == g_api->upgrade_active_garage())
+        if (const int shown = g_api->upgrade_preview_stage(g_mod, part); shown >= 0) return shown;
+    return g_api->upgrade_stage(g_mod, part, garage);
+}
+
 // 0.10.0: teste da tela de tunagem (0-100, velocidade final, frenagem, força lateral). O jogo monta um spec à parte
 // (game+0x3E6730, só chamado por esse teste), simula até 90 s de aceleração e mostra a maior velocidade. O resultado só
 // vai para a tela: PI, classe e save vêm de outras chamadas do carregador, que continuam de fábrica.
@@ -382,37 +304,31 @@ void tune_bench_spec(char* spec, const void* id_ptr) {
     if (!active()) return;
     const int id = read_car_id(id_ptr);
     if (!id) return;
+    const bool shop = g_shop_thread.load() == GetCurrentThreadId();
+    const char* const where = shop ? "oficina" : "tela de tunagem";
     const int32_t garage = g_api->upgrade_garage_for_car(id, FH3MOD_CAR_IS_PLAYERS);   // a tela é a do carro do jogador
     if (garage <= 0) {
-        if (debug_line()) say("tela de tunagem: carro %d não é do jogador; números de fábrica", id);
+        if (debug_line()) say("%s: carro %d não é do jogador; números de fábrica", where, id);
         return;
     }
-    const float torque = torque_of(g_torque_part >= 0 ? g_api->upgrade_stage(g_mod, g_torque_part, garage) : 0);
-    const float grip   = grip_of(g_tire_part >= 0 ? g_api->upgrade_stage(g_mod, g_tire_part, garage) : 0);
-    if (!(torque > 1.0f) && !(grip > 1.0f)) return;
-    et::Spec s{};
-    if (!read_spec(spec, s)) return;
-    const char* bad = et::apply(s, torque, grip);
-    if (bad || !write_spec(spec, s)) {
-        say("tela de tunagem: carro %d: %s; números de fábrica", id, bad ? bad : "não consegui escrever");
-        return;
+    const float torque = torque_of(bench_stage(g_torque_part, garage, shop));
+    const float grip   = grip_of(bench_stage(g_tire_part, garage, shop));
+    if (torque > 1.0f || grip > 1.0f) {
+        et::Spec s{};
+        if (!read_spec(spec, s)) return;
+        const char* bad = et::apply(s, torque, grip);
+        if (bad || !write_spec(spec, s)) {
+            say("%s: carro %d: %s; números de fábrica", where, id, bad ? bad : "não consegui escrever");
+            return;
+        }
     }
-    if (debug_line()) say("tela de tunagem: carro %d (garagem %d) testado com torque %.1fx e tração/frenagem %.1fx", id, (int)garage, torque, et::long_scale(grip));
+    if (event_line()) say("%s: velocidade final e aceleração do carro %d (garagem %d) calculadas com torque %.1fx e tração/frenagem %.1fx", where, id, (int)garage, torque, et::long_scale(grip));
 }
 
 uint64_t bench_loader_detour(void* spec, void* a2, void* id_ptr, void* a4, void* a5, uint64_t a6, uint64_t a7, uint64_t a8) {
     const uint64_t ret = g_bench_loader(spec, a2, id_ptr, a4, a5, a6, a7, a8);
     if (spec && id_ptr) tune_bench_spec(static_cast<char*>(spec), id_ptr);
     return ret;
-}
-
-const char* target_spec(const et::Spec& stock, et::Spec& out) {
-    out = stock;
-    if (active())
-        if (const char* bad = et::apply(out, et::kTorqueChoices[g_torque_idx], et::kGripChoices[g_grip_idx]))
-            return bad;   // não acontece: o mesmo carro passou na construção
-    mark_spec(out, stock);
-    return nullptr;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -442,7 +358,7 @@ std::atomic<int> g_player_air{0};   // 1 = o carro do jogador está no ar (expor
 void* g_air_car = nullptr;
 std::atomic<int> g_d_landings{0}, g_d_air{0}, g_d_ramp{0}, g_d_light{0}, g_d_load_n{0};
 std::atomic<float> g_d_load_sum{0.0f};
-std::atomic<float> g_d_rate{0.0f}, g_d_min_d{0.0f}, g_d_max_jump{0.0f};
+std::atomic<float> g_d_min_d{0.0f}, g_d_max_jump{0.0f};
 
 double now_seconds() {
     static LARGE_INTEGER freq{};
@@ -464,7 +380,8 @@ et::ContactTracker g_contact;   // só na thread da física
 std::atomic<int> g_c_gap{0};
 std::atomic<int> g_c_valid{0}, g_c_air_ticks{0}, g_c_half{0}, g_c_landings{0}, g_c_air{0};
 std::atomic<uint32_t> g_c_events{0};
-std::atomic<float> g_c_mean{0.0f}, g_c_zero{0.0f};
+std::atomic<float> g_c_rate{0.0f}, g_c_zero{0.0f};
+std::atomic<int> g_c_valid_report{0};   // 0.12.1: contatos por segundo de um sinal recém-conferido (a thread do log escreve e zera)
 // 0.6.2: lado horizontal do carro no último tick com roda no chão (fixo durante um pulinho) e ângulo nariz x trajetória
 // no pouso (diagnóstico: a direção no ar gira o carro?)
 float g_side_ref[3] = {0, 0, 0};   // só na thread da física
@@ -483,11 +400,64 @@ void tire_contact(FH3Context* ctx, void*) {
     if (car && ctx->rsi == car) g_contacts.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- 0.12.1: contas que só servem ao registro de diagnóstico (só rodam com ele ligado) ----
+void contact_stats(const char* c, uint32_t wheels, int up, int layout) {
+    g_c_events.fetch_add(wheels, std::memory_order_relaxed);
+    g_c_valid.store(g_contact.valid ? 1 : 0, std::memory_order_relaxed);
+    g_c_rate.store(g_contact.last_rate, std::memory_order_relaxed);
+    g_c_zero.store(g_contact.valid ? g_contact.period : g_contact.last_period, std::memory_order_relaxed);
+    g_c_gap.store(g_contact.last_max_gap, std::memory_order_relaxed);
+    if (g_contact.air) g_c_air_ticks.fetch_add(1, std::memory_order_relaxed);
+    else if (g_contact.hop) g_c_half.fetch_add(1, std::memory_order_relaxed);
+    g_c_hops.fetch_add(g_contact.diag_hops, std::memory_order_relaxed);
+    g_c_landings.fetch_add(g_contact.diag_landings, std::memory_order_relaxed);
+    g_c_air.fetch_add(g_contact.diag_air, std::memory_order_relaxed);
+    if (wheels && !g_contact.diag_landings && g_contact.valid) {
+        const float w = g_contact.wheels;
+        g_w_bins[w >= 3.5f ? 3 : w >= 2.5f ? 2 : w >= 1.5f ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
+    }
+    if (up < 0 || up > 2) return;
+    const float* v = reinterpret_cast<const float*>(c + kCarVel);
+    const float* f = reinterpret_cast<const float*>(c + kCarFwd);
+    if (g_contact.valid && !g_contact.air && !g_contact.hop && layout != 0) {
+        const float s = layout > 0 ? 1.0f : -1.0f;
+        const float lv = std::sqrt(et::dot3(v, v)), lf = std::sqrt(et::dot3(f, f));
+        if (lv > 15.0f && lf > 0.5f) {
+            const float pv = std::asin(std::fmax(-1.0f, std::fmin(1.0f, v[up] * s / lv)));
+            const float pf = std::asin(std::fmax(-1.0f, std::fmin(1.0f, f[up] * s / lf)));
+            const float rel = (pf - pv) * 57.29578f;
+            if (rel > 3.0f) g_pitch_ticks.fetch_add(1, std::memory_order_relaxed);
+            if (rel > g_pitch_max.load(std::memory_order_relaxed)) g_pitch_max.store(rel, std::memory_order_relaxed);
+        }
+    }
+    if (g_contact.diag_landings) {   // ângulo entre o nariz e a trajetória no pouso (horizontal)
+        float vh[3] = {v[0], v[1], v[2]}, fh[3] = {f[0], f[1], f[2]};
+        vh[up] = fh[up] = 0.0f;
+        const float lv = std::sqrt(et::dot3(vh, vh)), lf = std::sqrt(et::dot3(fh, fh));
+        if (lv > 5.0f && lf > 0.5f) {
+            const float cs = std::fmax(-1.0f, std::fmin(1.0f, et::dot3(vh, fh) / (lv * lf)));
+            const float ang = std::acos(cs) * 57.29578f;
+            if (ang > g_c_land_angle.load(std::memory_order_relaxed)) g_c_land_angle.store(ang, std::memory_order_relaxed);
+        }
+    }
+}
+
+void air_stats() {
+    const float load = g_air_det.load;
+    if (load < 0.5f) g_d_light.fetch_add(1, std::memory_order_relaxed);
+    g_d_load_sum.store(g_d_load_sum.load(std::memory_order_relaxed) + load, std::memory_order_relaxed);
+    g_d_load_n.fetch_add(1, std::memory_order_relaxed);
+    if (g_air_det.diag_min_a < g_d_min_d.load(std::memory_order_relaxed)) g_d_min_d.store(g_air_det.diag_min_a, std::memory_order_relaxed);
+    if (g_air_det.diag_max_jump > g_d_max_jump.load(std::memory_order_relaxed)) g_d_max_jump.store(g_air_det.diag_max_jump, std::memory_order_relaxed);
+    g_d_landings.fetch_add(g_air_det.diag_landings, std::memory_order_relaxed);
+    g_d_air.fetch_add(g_air_det.diag_air, std::memory_order_relaxed);
+}
+
 void player_tick(void* car, float dt, int up, int grounded) {
-    g_ticks.fetch_add(1, std::memory_order_relaxed);
+    const bool diag = g_debug.load(std::memory_order_relaxed);
+    if (diag) g_ticks.fetch_add(1, std::memory_order_relaxed);
     char* c = static_cast<char*>(car);
     // Salto e pouso: vale sempre (mesmo com o grip em 1x), para o estado estar certo quando o grip for ligado.
-    const double now = now_seconds();
     float factor = 1.0f;
     const int layout = g_layout.load(std::memory_order_relaxed);
     if (car != g_air_car) {
@@ -496,76 +466,30 @@ void player_tick(void* car, float dt, int up, int grounded) {
         g_contacts.store(0, std::memory_order_relaxed);
     }
     // 0.6.0: rodas no chão
+    const bool hooked = g_contact_hooked.load(std::memory_order_relaxed);
+    const bool was_valid = g_contact.valid;
     const uint32_t wheels = g_contacts.exchange(0, std::memory_order_relaxed);
-    const float contact_factor = g_contact_hooked.load(std::memory_order_relaxed) ? g_contact.update(wheels, dt) : 1.0f;
+    const float contact_factor = hooked ? g_contact.update(wheels, dt) : 1.0f;
     const bool use_contact = g_contact.valid;
-    if (g_contact_hooked.load(std::memory_order_relaxed)) {
-        g_c_events.fetch_add(wheels, std::memory_order_relaxed);
-        g_c_valid.store(use_contact ? 1 : 0, std::memory_order_relaxed);
-        g_c_mean.store(g_contact.last_mean, std::memory_order_relaxed);
-        g_c_zero.store(g_contact.valid ? g_contact.period : g_contact.last_period, std::memory_order_relaxed);
-        g_c_gap.store(g_contact.last_max_gap, std::memory_order_relaxed);
-        if (g_contact.air) g_c_air_ticks.fetch_add(1, std::memory_order_relaxed);
-        else if (g_contact.hop) g_c_half.fetch_add(1, std::memory_order_relaxed);
-        g_c_hops.fetch_add(g_contact.diag_hops, std::memory_order_relaxed);
-        if (wheels && !g_contact.diag_landings && use_contact) {
-            const float w = g_contact.wheels;
-            g_w_bins[w >= 3.5f ? 3 : w >= 2.5f ? 2 : w >= 1.5f ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
-        }
-        if (use_contact && !g_contact.air && !g_contact.hop && up >= 0 && up <= 2 && layout != 0) {
-            const float* v = reinterpret_cast<const float*>(c + kCarVel);
-            const float* f = reinterpret_cast<const float*>(c + kCarFwd);
-            const float s = layout > 0 ? 1.0f : -1.0f;
-            const float lv = std::sqrt(et::dot3(v, v)), lf = std::sqrt(et::dot3(f, f));
-            if (lv > 15.0f && lf > 0.5f) {
-                const float pv = std::asin(std::fmax(-1.0f, std::fmin(1.0f, v[up] * s / lv)));
-                const float pf = std::asin(std::fmax(-1.0f, std::fmin(1.0f, f[up] * s / lf)));
-                const float rel = (pf - pv) * 57.29578f;
-                if (rel > 3.0f) g_pitch_ticks.fetch_add(1, std::memory_order_relaxed);
-                if (rel > g_pitch_max.load(std::memory_order_relaxed)) g_pitch_max.store(rel, std::memory_order_relaxed);
-            }
-        }
-        if (g_contact.diag_landings && up >= 0 && up <= 2) {   // ângulo entre o nariz e a trajetória no pouso (horizontal)
-            const float* v = reinterpret_cast<const float*>(c + kCarVel);
-            const float* f = reinterpret_cast<const float*>(c + kCarFwd);
-            float vh[3] = {v[0], v[1], v[2]}, fh[3] = {f[0], f[1], f[2]};
-            vh[up] = fh[up] = 0.0f;
-            const float lv = std::sqrt(et::dot3(vh, vh)), lf = std::sqrt(et::dot3(fh, fh));
-            if (lv > 5.0f && lf > 0.5f) {
-                const float cs = std::fmax(-1.0f, std::fmin(1.0f, et::dot3(vh, fh) / (lv * lf)));
-                const float ang = std::acos(cs) * 57.29578f;
-                if (ang > g_c_land_angle.load(std::memory_order_relaxed)) g_c_land_angle.store(ang, std::memory_order_relaxed);
-            }
-        }
-        g_contact.diag_hops = 0;
-        g_c_landings.fetch_add(g_contact.diag_landings, std::memory_order_relaxed);
-        g_c_air.fetch_add(g_contact.diag_air, std::memory_order_relaxed);
-        g_contact.diag_landings = g_contact.diag_air = 0;
-    }
-    if (up >= 0 && up <= 2 && layout != 0) {
+    if (use_contact && !was_valid) g_c_valid_report.store(int(g_contact.last_rate), std::memory_order_relaxed);
+    if (diag && hooked) contact_stats(c, wheels, up, layout);
+    g_contact.diag_hops = g_contact.diag_landings = g_contact.diag_air = 0;
+    // detecção antiga, pela aceleração vertical: só enquanto o sinal das rodas não foi conferido (depois, só para o registro)
+    if (up >= 0 && up <= 2 && layout != 0 && (!use_contact || diag)) {
         const float vy = reinterpret_cast<const float*>(c + kCarVel)[up] * (layout > 0 ? 1.0f : -1.0f);
-        factor = g_air_det.update(vy, now);
-        // 0.5.6: carro leve (solavanco, lombada, pulinho curto) = menos grip extra, como pneu sem carga
-        const float load = g_air_det.load;
-        factor *= load;
-        if (load < 0.5f) g_d_light.fetch_add(1, std::memory_order_relaxed);
-        g_d_load_sum.store(g_d_load_sum.load(std::memory_order_relaxed) + load, std::memory_order_relaxed);
-        g_d_load_n.fetch_add(1, std::memory_order_relaxed);
-        g_player_air.store(g_air_det.air ? 1 : 0, std::memory_order_relaxed);
-        // diagnóstico para o log (a thread do log zera)
-        g_d_rate.store(g_air_det.rate, std::memory_order_relaxed);
-        if (g_air_det.diag_min_a < g_d_min_d.load(std::memory_order_relaxed)) g_d_min_d.store(g_air_det.diag_min_a, std::memory_order_relaxed);
-        if (g_air_det.diag_max_jump > g_d_max_jump.load(std::memory_order_relaxed)) g_d_max_jump.store(g_air_det.diag_max_jump, std::memory_order_relaxed);
-        g_d_landings.fetch_add(g_air_det.diag_landings, std::memory_order_relaxed);
-        g_d_air.fetch_add(g_air_det.diag_air, std::memory_order_relaxed);
+        factor = g_air_det.update(vy, now_seconds());
+        factor *= g_air_det.load;   // 0.5.6: carro leve (solavanco, lombada, pulinho curto) = menos grip extra
+        if (!use_contact) g_player_air.store(g_air_det.air ? 1 : 0, std::memory_order_relaxed);
+        if (diag) air_stats();
         g_air_det.diag_min_a = g_air_det.diag_max_jump = 0.0f;
         g_air_det.diag_landings = g_air_det.diag_air = 0;
     }
-    if (use_contact) {   // 0.6.0: as rodas no chão mandam; o AirDetector fica só no log
+    if (use_contact) {   // 0.6.0: as rodas no chão mandam
         factor = contact_factor;
         g_player_air.store(g_contact.air ? 1 : 0, std::memory_order_relaxed);
+    } else if (!grounded) {   // 0.12.1: só sem o sinal das rodas (com ele, cortava o grip por ~15 ms com as rodas no chão)
+        factor = 0.0f;
     }
-    if (!grounded) factor = 0.0f;
     if (!active()) return;
     // 0.9.0: antes da cola, que também precisa dos eixos mesmo com o pneu de fábrica (grip 1x)
     if (!g_layout.load(std::memory_order_relaxed)) learn_layout(c, up);
@@ -576,17 +500,17 @@ void player_tick(void* car, float dt, int up, int grounded) {
         const bool off = use_contact ? (g_contact.air || g_contact.hop) : g_air_det.air;
         const float v_up = v[up] * s;
         const float dv = et::glue_dv(glue, std::sqrt(et::dot3(v, v)), off, v_up, dt);
-        if (dv > 0.0f) {
-            v[up] -= dv * s;
+        if (dv > 0.0f) v[up] -= dv * s;
+        if (diag && dv > 0.0f) {
             auto& sum = (off && v_up > 0.0f) ? g_glue_up : g_glue_down;
             sum.store(sum.load(std::memory_order_relaxed) + dv, std::memory_order_relaxed);
         }
-        if (off) g_glue_air_ticks.fetch_add(1, std::memory_order_relaxed);
+        if (diag && off) g_glue_air_ticks.fetch_add(1, std::memory_order_relaxed);
     }
     const float grip = et::kGripChoices[g_grip_idx.load(std::memory_order_relaxed)];
     if (!(grip > 1.0f)) return;
-    if (!(factor > 0.0f)) { g_air.fetch_add(1, std::memory_order_relaxed); return; }
-    if (factor < 0.99f) g_d_ramp.fetch_add(1, std::memory_order_relaxed);   // 0.5.8: só redução de verdade
+    if (!(factor > 0.0f)) { if (diag) g_air.fetch_add(1, std::memory_order_relaxed); return; }
+    if (diag && factor < 0.99f) g_d_ramp.fetch_add(1, std::memory_order_relaxed);   // 0.5.8: só redução de verdade
     float* vel = reinterpret_cast<float*>(c + kCarVel);
     const float grip_now = 1.0f + (grip - 1.0f) * factor;   // depois do pouso o grip volta em rampa
     const et::AssistOut o = et::grip_assist(vel, reinterpret_cast<const float*>(c + kCarRow0), reinterpret_cast<const float*>(c + kCarRow1),
@@ -597,6 +521,7 @@ void player_tick(void* car, float dt, int up, int grounded) {
         g_side_ref_ok = o.skip == et::Skip::None;
         if (g_side_ref_ok) { g_side_ref[0] = o.side_h[0]; g_side_ref[1] = o.side_h[1]; g_side_ref[2] = o.side_h[2]; }
     }
+    if (!diag) return;
     switch (o.skip) {
         case et::Skip::None:
             g_applied.fetch_add(1, std::memory_order_relaxed);
@@ -634,26 +559,146 @@ std::atomic<bool> g_own_tick{false};          // os hooks próprios estão ligad
 std::atomic<uintptr_t> g_hud_iface{0};        // interface do carro do jogador, pelo HUD
 std::atomic<uint64_t> g_hud_ms{0};
 std::atomic<uintptr_t> g_nitro_iface{0};      // a mesma, pelo Nitro (se instalado)
+std::atomic<uint64_t> g_nitro_ms{0};
+// 0.12.1: sem velocímetro na tela (HUD escondido, modo foto) e sem o Nitro, o último carro visto continua valendo enquanto a
+// física dele não parar. Até a 0.12.0 a aderência e a aerodinâmica paravam 2 s depois de o velocímetro sumir.
+std::atomic<uintptr_t> g_kept_iface{0};
+std::atomic<uint64_t> g_kept_ms{0};
+std::atomic<uint32_t> g_kept_gen{0};          // montagem do carro do jogador em que ele foi visto
+std::atomic<int> g_kept_report{0};            // 1 = velocímetro sumiu, segue no último carro; 2 = largou o último carro
+constexpr int64_t kSeenMs = 2000, kKeptGapMs = 500;
+// ms desde a marca; com sinal: outra thread pode ter marcado um instante depois de `now` ser lido
+int64_t since(uint64_t now, const std::atomic<uint64_t>& mark) { return int64_t(now - mark.load(std::memory_order_relaxed)); }
+bool g_kept_on = false;                       // só na thread da física
 std::atomic<int> g_up_axis{-1}, g_up_report{0};
 std::atomic<int> g_hud_report{0};
 et::UpAxisLearner g_up;                       // só na thread da física
 et::RowUpLearner g_up_row;                    // idem
 et::FallGrounded g_fall;                      // idem
 
+// Bytes que provam os campos da dinâmica usados por apply_live (exe de 05/06/2018).
+const Guard kLiveGuards[] = {
+    {0x1D27B0C, {0xC5, 0x72, 0x59, 0x8B, 0x98, 0x11, 0x00, 0x00}, 8, "saída do motor x dinâmica+0x1198"},
+    {0x1D4B327, {0x48, 0x8D, 0x96, 0xD8, 0x10, 0x00, 0x00}, 7, "bloco da transmissão = dinâmica+0x10D8"},
+    {0x1D66311, {0x41, 0x8B, 0x80, 0x5C, 0x01, 0x00, 0x00}, 7, "lê spec+0x15C"},
+    {0x1D66318, {0x89, 0x82, 0xC0, 0x00, 0x00, 0x00}, 6, "grava em bloco+0xC0"},
+    {0x1D6A253, {0x49, 0x8D, 0x9E, 0x10, 0x20, 0x00, 0x00}, 7, "rodas a partir de dinâmica+0x2010"},
+    {0x1D6A5EF, {0x41, 0x8B, 0x40, 0x54, 0x89, 0x83, 0xC4, 0x00, 0x00}, 9, "tração gravada em roda+0xC4"},
+    {0x1D6A76F, {0x48, 0x81, 0xC3, 0x90, 0x14, 0x00, 0x00}, 7, "0x1490 bytes por roda"},
+    {0x1D7BAF3, {0xC5, 0xFA, 0x59, 0x8F, 0xD4, 0x04, 0x00, 0x00}, 8, "tração lida a cada tick"},
+};
+
+std::atomic<int> g_live_report{0};       // 1 = trocado, 2 = valores estranhos: nada trocado (a thread do log escreve)
+std::atomic<float> g_live_t0{0}, g_live_t1{0}, g_live_f0{0}, g_live_f1{0};
+
+// Reconhece o carro do velocímetro: um dos seus, montado com os valores do mod (spec = Car+0x110).
+void identify_player(const char* spec, uintptr_t iface) {
+    et::Spec live{}, dyn{};
+    int id = 0;
+    const char* const d = reinterpret_cast<const char*>(iface - kIfaceOff);
+    const bool have_spec = spec && mem_read(spec + 0x30, &id, sizeof id) && read_spec(spec, live);
+    const bool have_dyn = mem_read(d + et::kDynTorque, &dyn.torque, 4) && mem_read(d + et::kDynLong[0], &dyn.front_long, 4) &&
+                          mem_read(d + et::kDynLong[2], &dyn.rear_long, 4);
+    AcquireSRWLockExclusive(&g_live_lock);
+    const et::BuiltCar* b = have_spec ? g_built.find(et::car_model(id), live, true) : nullptr;
+    if (!b && have_spec && have_dyn) b = g_built.find(et::car_model(id), dyn, false);
+    g_player.iface = b ? iface : 0;
+    if (b) g_player.car = *b;
+    else { g_target = {}; ++g_target_seq; }   // outro carro (emprestado) pode ter caído no mesmo endereço
+    ReleaseSRWLockExclusive(&g_live_lock);
+    if (b) retune_live("carro na pista");
+    else if (debug_line())
+        say("carro na pista: %d não foi montado como seu (emprestado?): torque e tração do jogo (spec %.7f %.7f/%.7f, dinâmica %.7f %.7f/%.7f)", id,
+            live.torque, live.front_long, live.rear_long, dyn.torque, dyn.front_long, dyn.rear_long);
+}
+
 void hud_hook(FH3Context* c, void*) {
     if (!c->rax) return;
-    if (g_hud_iface.exchange(c->rax, std::memory_order_relaxed) != c->rax) g_hud_report.store(1, std::memory_order_relaxed);
-    g_hud_ms.store(GetTickCount64(), std::memory_order_relaxed);
+    const uint64_t now = GetTickCount64();
+    const bool changed = g_hud_iface.exchange(c->rax, std::memory_order_relaxed) != c->rax;
+    if (changed) g_hud_report.store(1, std::memory_order_relaxed);
+    g_hud_ms.store(now, std::memory_order_relaxed);
+    // 0.12.2: carro novo no velocímetro ou montado de novo; sem reconhecer, tenta mais 5 vezes, uma por segundo
+    static uint32_t gen = 0;   // só na thread do HUD
+    static uint64_t next = 0;
+    static int tries = 0;
+    static const char *last_car = nullptr, *last_spec = nullptr;
+    const char *car = nullptr, *spec = nullptr;
+    if (!mem_read(reinterpret_cast<const char*>(c->rdi) + 0x120, &car, sizeof car)) car = nullptr;   // o mesmo ponteiro que o jogo acabou de usar
+    if (!car || !mem_read(car + 0x110, &spec, sizeof spec)) spec = nullptr;
+    const uint32_t g = g_build_gen.load();
+    if (changed || g != gen || car != last_car || spec != last_spec) { gen = g; last_car = car; last_spec = spec; tries = 6; next = 0; }
+    if (tries <= 0 || now < next || !g_live_ok) return;
+    --tries;
+    next = now + 1000;
+    identify_player(spec, c->rax);
+    AcquireSRWLockShared(&g_live_lock);
+    if (g_player.iface == c->rax) tries = 0;
+    ReleaseSRWLockShared(&g_live_lock);
+}
+
+// No fim do tick do carro do jogador: põe o torque e a tração do momento, só quando algo mudou ou quando o jogo copiou de novo
+// os valores da montagem.
+void apply_live(char* car, uintptr_t iface) {
+    static uint32_t done = 0;            // só na thread da física
+    static LiveTarget t;
+    float* const torque = reinterpret_cast<float*>(car + et::kDynTorque);
+    const uint32_t seq = g_target_seq.load(std::memory_order_acquire);
+    if (seq != done) {
+        if (!TryAcquireSRWLockShared(&g_live_lock)) return;   // tenta no próximo tick
+        t = g_target;
+        ReleaseSRWLockShared(&g_live_lock);
+        done = seq;
+        if (t.iface != iface) return;    // este carro não é o reconhecido: fica como o jogo montou
+    } else {
+        if (t.iface != iface) return;
+        const et::Spec live{*torque, *reinterpret_cast<float*>(car + et::kDynLong[0]), *reinterpret_cast<float*>(car + et::kDynLong[2])};
+        if (!et::built_again(live, t.built, t.want)) return;
+    }
+    float* wheel[4];
+    bool sane = et::finite_in(*torque, 0.05f, 30.0f);
+    for (int i = 0; i < 4; ++i) {
+        wheel[i] = reinterpret_cast<float*>(car + et::kDynLong[i]);
+        sane = sane && et::finite_in(*wheel[i], 0.05f, 30.0f);
+    }
+    if (!sane) { g_live_report.store(2, std::memory_order_relaxed); return; }
+    const float t0 = *torque, f0 = *wheel[0];
+    et::set_live(*torque, t.want.torque);
+    for (int i = 0; i < 4; ++i) et::set_live(*wheel[i], i < 2 ? t.want.front_long : t.want.rear_long);
+    if (t0 != t.want.torque || f0 != t.want.front_long) {
+        g_live_t0 = t0; g_live_t1 = t.want.torque; g_live_f0 = f0; g_live_f1 = t.want.front_long;
+        g_live_report.store(1, std::memory_order_relaxed);
+    }
 }
 
 void release_hook(FH3Context* c, void*) {
     const uintptr_t iface = c->rcx;
     if (!iface) return;
     const uint64_t now = GetTickCount64();
-    const uintptr_t player = now - g_hud_ms.load(std::memory_order_relaxed) < 2000 ? g_hud_iface.load(std::memory_order_relaxed)
-                                                                                    : g_nitro_iface.load(std::memory_order_relaxed);
+    const bool hud = since(now, g_hud_ms) < kSeenMs;
+    const bool nitro = !hud && since(now, g_nitro_ms) < kSeenMs;
+    const uintptr_t player = hud ? g_hud_iface.load(std::memory_order_relaxed)
+                           : nitro ? g_nitro_iface.load(std::memory_order_relaxed)
+                                   : g_kept_iface.load(std::memory_order_relaxed);
     if (iface != player) return;
+    if (hud || nitro) {
+        g_kept_iface.store(iface, std::memory_order_relaxed);
+        g_kept_gen.store(g_build_gen.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        g_kept_on = false;
+    } else {
+        // a física dele parou por um tempo (menu, carregamento) ou o jogo montou outro carro: o endereço pode ser de outro
+        if (since(now, g_kept_ms) > kKeptGapMs ||
+            g_kept_gen.load(std::memory_order_relaxed) != g_build_gen.load(std::memory_order_relaxed)) {
+            g_kept_iface.store(0, std::memory_order_relaxed);
+            g_kept_on = false;
+            g_kept_report.store(2, std::memory_order_relaxed);
+            return;
+        }
+        if (!g_kept_on) { g_kept_on = true; g_kept_report.store(1, std::memory_order_relaxed); }
+    }
+    g_kept_ms.store(now, std::memory_order_relaxed);
     char* const car = reinterpret_cast<char*>(iface - kIfaceOff);
+    apply_live(car, iface);   // 0.12.2: antes do tick; depois do nitro, que roda antes desta rotina do jogo
     // passo de tempo medido entre dois fins de tick do carro do jogador (como o Nitro)
     static LARGE_INTEGER freq{}, last{};
     static char* last_car = nullptr;
@@ -684,6 +729,7 @@ void release_hook(FH3Context* c, void*) {
 void nitro_tick(void* car, float dt, int up, int grounded) {
     if (!g_own_tick.load(std::memory_order_relaxed)) { player_tick(car, dt, up, grounded); return; }
     g_nitro_iface.store(reinterpret_cast<uintptr_t>(car) + kIfaceOff, std::memory_order_relaxed);
+    g_nitro_ms.store(GetTickCount64(), std::memory_order_relaxed);
     if (up >= 0 && up <= 2) {
         int none = -1;
         if (g_up_axis.compare_exchange_strong(none, up)) g_up_report.store(2);
@@ -724,6 +770,15 @@ bool connect_physics() {
     return true;
 }
 
+// Ao ligar o registro: o que sobrou de antes não entra nos primeiros 10 s.
+void reset_stats() {
+    for (auto* u : {&g_ticks, &g_applied, &g_air, &g_noaxis, &g_tilted, &g_badrows, &g_slow, &g_c_events}) u->store(0);
+    for (auto* i : {&g_d_landings, &g_d_air, &g_d_ramp, &g_d_light, &g_d_load_n, &g_c_air_ticks, &g_c_half, &g_c_landings, &g_c_air,
+                    &g_c_hops, &g_pitch_ticks, &g_glue_air_ticks, &g_w_bins[0], &g_w_bins[1], &g_w_bins[2], &g_w_bins[3]}) i->store(0);
+    for (auto* f : {&g_max_lat, &g_sum_removed, &g_d_load_sum, &g_d_min_d, &g_d_max_jump, &g_c_land_angle, &g_pitch_max, &g_glue_up,
+                    &g_glue_down}) f->store(0.0f);
+}
+
 void log_physics_stats() {
     const uint32_t t = g_ticks.exchange(0), a = g_applied.exchange(0), air = g_air.exchange(0), na = g_noaxis.exchange(0),
                    ti = g_tilted.exchange(0), br = g_badrows.exchange(0), sl = g_slow.exchange(0);
@@ -738,10 +793,10 @@ void log_physics_stats() {
         [] { const int n = g_d_load_n.exchange(0); const float s = g_d_load_sum.exchange(0.0f); return n ? 100.0f * s / n : 100.0f; }(),
         -g_d_min_d.exchange(0.0f), g_d_max_jump.exchange(0.0f));
     if (g_contact_hooked.load())
-        say("rodas (10 s): sinal %s (média %.2f contatos/tick, rajada a cada %.1f ticks, maior buraco %d ticks), %u contatos; no ar %d ticks, "
+        say("rodas (10 s): sinal %s (%.0f contatos/s na conferência, rajada a cada %.1f ticks, maior buraco %d ticks), %u contatos; no ar %d ticks, "
             "pulinhos %d (grip mantido em %d ticks), saltos %d, pousos %d (maior ângulo nariz x trajetória no pouso %.0f°)",
             g_c_valid.load() ? "VÁLIDO (manda no grip)" : "ainda não conferido (vale a detecção antiga)",
-            g_c_mean.load(), g_c_zero.load(), g_c_gap.load(), g_c_events.exchange(0), g_c_air_ticks.exchange(0), g_c_hops.exchange(0),
+            g_c_rate.load(), g_c_zero.load(), g_c_gap.load(), g_c_events.exchange(0), g_c_air_ticks.exchange(0), g_c_hops.exchange(0),
             g_c_half.exchange(0), g_c_air.exchange(0), g_c_landings.exchange(0), g_c_land_angle.exchange(0.0f));
     if (g_contact_hooked.load())
         say("carro (10 s): rajadas com 4 rodas %d, 3 rodas %d, 2 rodas %d, 1 roda %d; nariz acima da trajetória: máx %.1f°, "
@@ -767,15 +822,25 @@ DWORD WINAPI install(LPVOID) {
     if (ok) {
         FH3Hook* h = g_api->hook_call(g_mod, "carregador do carro (construção em jogo)", game + kCallRva,
                                       reinterpret_cast<void*>(&loader_detour), reinterpret_cast<void**>(&g_loader));
-        if (!h || !g_api->enable_hooks(g_mod, h))
-            say("não consegui interceptar game+0x%X (veja as linhas do platform acima); torque/tração de fábrica", kCallRva);
-        else
+        if (!h || !g_api->enable_hooks(g_mod, h)) {
+            say("não consegui interceptar game+0x%X (veja as linhas do platform acima); torque/tração de fábrica, na pista e nas telas", kCallRva);
+            ok = false;   // 0.12.1: a tela de tunagem não pode mostrar um torque que o carro não tem na pista
+        } else
             say("torque/tração: %u conferências de código ok; vale a cada construção do carro do jogador",
                 (unsigned)(sizeof kGuards / sizeof kGuards[0]));
     }
 
     // 0.10.0: números da tela de tunagem. Se falhar, só a tela fica com os números de fábrica.
     if (ok) {
+        // 0.12.1: antes, a marca do teste da oficina. Se falhar, a lista de peças mostra os números da peça instalada.
+        FH3Hook* shop = nullptr;
+        if (std::memcmp(game + kShopBenchRva, kShopBenchBytes, sizeof kShopBenchBytes) == 0)
+            shop = g_api->hook_call(g_mod, "teste do carro na oficina", game + kShopBenchRva, reinterpret_cast<void*>(&shop_bench_detour),
+                                    reinterpret_cast<void**>(&g_shop_bench));
+        if (shop && g_api->enable_hooks(g_mod, shop))
+            say("oficina: velocidade final e aceleração calculadas com a peça em destaque");
+        else
+            say("oficina: não consegui interceptar game+0x%X; a lista mostra os números da peça instalada", kShopBenchRva);
         const unsigned char call[5] = {0xE8, 0xA2, 0x01, 0x60, 0x01};
         FH3Hook* h = nullptr;
         if (std::memcmp(game + kBenchCallRva, call, sizeof call) == 0)
@@ -787,9 +852,20 @@ DWORD WINAPI install(LPVOID) {
             say("tela de tunagem: não consegui interceptar game+0x%X; ela mostra os números de fábrica", kBenchCallRva);
     }
 
+    // 0.12.2: torque e tração na hora: só com o torque instalado e todos os bytes conferidos
+    bool live = ok;
+    for (const Guard& g : kLiveGuards) {
+        if (!live) break;
+        if (std::memcmp(game + g.rva, g.bytes, g.n) != 0) {
+            say("game+0x%X não é o código esperado (%s): torque e tração só mudam na próxima montagem do carro", g.rva, g.what);
+            live = false;
+        }
+    }
+    g_live_ok = live;
+
     // 0.12.0: grip e cola na física pelos hooks próprios (sem depender do Sistema Nitro)
     if (install_own_tick(game))
-        say("aderência e aerodinâmica: física própria ligada (fim do tick do carro, 360 Hz; carro do jogador pelo HUD); "
+        say("torque, aderência e aerodinâmica: física própria ligada (fim do tick do carro, 360 Hz; carro do jogador pelo HUD); "
             "não depende mais do Sistema Nitro");
 
     // 0.6.0: rodas no chão (só leitura de RSI). Sem isso, fica a detecção antiga por aceleração vertical.
@@ -822,6 +898,15 @@ DWORD WINAPI install(LPVOID) {
             else if (tries == 120 && !g_own_tick)
                 say("aderência e aerodinâmica: sem física própria e sem o Sistema Nitro; só torque e tração valem");
         }
+        if (const int rate = g_c_valid_report.exchange(0); rate && event_line())
+            say("contato dos pneus: sinal conferido (%d contatos por segundo); agora as rodas no chão mandam no salto e no pouso", rate);
+        if (const int l = g_live_report.exchange(0); l && event_line()) {
+            if (l == 1) say("física: trocado na hora: torque do motor %.3f -> %.3f, tração %.3f -> %.3f", g_live_t0.load(), g_live_t1.load(), g_live_f0.load(), g_live_f1.load());
+            else say("física: torque ou tração com valor estranho neste carro; nada trocado na hora");
+        }
+        if (const int k = g_kept_report.exchange(0); k && event_line())
+            say(k == 1 ? "física própria: velocímetro fora da tela; a aderência e a aerodinâmica seguem no último carro"
+                       : "física própria: velocímetro fora da tela e o carro parou ou mudou; volta quando o velocímetro aparecer");
         if (g_hud_report.exchange(0) && debug_line()) say("física própria: carro do jogador visto pelo HUD");
         if (const int u = g_up_report.exchange(0))
             say("física: eixo vertical do mundo %c (%s)", "XYZ"[g_up_axis.load()], u == 1 ? "aprendido pelo mod, pela posição" : u == 3 ? "aprendido pelo mod, pela rotação do carro" : "do Sistema Nitro");
@@ -842,10 +927,14 @@ void on_change(void*, const char* key, int value) {
     if (!std::strcmp(key, "Enabled")) {
         g_enabled = value != 0;
         save_settings();
-        retune_live(g_enabled ? "Aprimoramento Avançado LIGADO (aderência e aerodinâmica na hora)" : "Aprimoramento Avançado DESLIGADO (aderência e aerodinâmica na hora)");
+        retune_live(g_enabled ? "Aprimoramento Avançado LIGADO" : "Aprimoramento Avançado DESLIGADO");
         return;
     }
-    else if (!std::strcmp(key, "DebugLog")) { g_debug = value != 0; g_log_budget = 150; }
+    if (!std::strcmp(key, "DebugLog")) {
+        if (value && !g_debug) reset_stats();
+        g_debug = value != 0;
+        g_log_budget = 150;
+    }
     save_settings();
     say("%s = %d", key, value);
 }
@@ -854,17 +943,34 @@ void on_change(void*, const char* key, int value) {
 HANDLE g_list_thread = nullptr;
 std::wstring g_dll_name;   // "enhancedtuning.dll" (minúsculas)
 
-bool listed_off() {
+bool g_list_seen = false;            // só na thread da lista
+FILETIME g_list_time{};              // data e tamanho do arquivo na última leitura
+DWORD g_list_size = 0;
+
+// 1 = na lista (desligado), 0 = fora dela, -1 = nada mudou ou não deu para ler: fica como está.
+// 0.12.1: só abre o arquivo quando a data ou o tamanho mudam, e um erro de leitura não religa mais o mod sozinho.
+int listed_off() {
     std::wstring path = g_api->azimuth_dir;
     path += L"\\fh3-mods\\platform-disabled.txt";
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info)) {
+        const DWORD e = GetLastError();
+        if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) return -1;
+        g_list_seen = false;
+        return 0;   // sem o arquivo, nenhum mod está desligado
+    }
+    if (g_list_seen && !CompareFileTime(&info.ftLastWriteTime, &g_list_time) && info.nFileSizeLow == g_list_size) return -1;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
+    if (f == INVALID_HANDLE_VALUE) return -1;
     char buf[8192];
     DWORD n = 0;
     const BOOL ok = ReadFile(f, buf, sizeof buf - 1, &n, nullptr);
     CloseHandle(f);
-    if (!ok) return false;
+    if (!ok) return -1;
+    g_list_seen = true;
+    g_list_time = info.ftLastWriteTime;
+    g_list_size = info.nFileSizeLow;
     buf[n] = 0;
     for (char* line = buf; line && *line;) {
         char* nl = std::strpbrk(line, "\r\n");
@@ -875,23 +981,32 @@ bool listed_off() {
         std::wstring w;
         for (; *s && *s != '#'; ++s) w += wchar_t(*s >= 'A' && *s <= 'Z' ? *s + 32 : static_cast<unsigned char>(*s));
         while (!w.empty() && (w.back() == L' ' || w.back() == L'\t')) w.pop_back();
-        if (!w.empty() && w == g_dll_name) return true;
+        if (!w.empty() && w == g_dll_name) return 1;
         line = nl ? nl + 1 : nullptr;
         while (line && (*line == '\r' || *line == '\n')) ++line;
     }
-    return false;
+    return 0;
 }
 
 DWORD WINAPI list_watcher(LPVOID) {
     do {
-        const bool off = listed_off();
-        if (off != g_list_off.load()) {
+        const int listed = listed_off();
+        const bool off = listed > 0;
+        if (listed >= 0 && off != g_list_off.load()) {
             g_list_off = off;
-            retune_live(off ? "Mods instalados: Aprimoramento Avançado DESLIGADO na hora (aderência e aerodinâmica na hora)"
+            retune_live(off ? "Mods instalados: Aprimoramento Avançado DESLIGADO na hora"
                             : "Mods instalados: Aprimoramento Avançado LIGADO de novo na hora");
         }
     } while (WaitForSingleObject(g_stop, 500) == WAIT_TIMEOUT);
     return 0;
+}
+
+// O carro na pista é este da garagem?
+bool is_player_garage(uint32_t garage) {
+    AcquireSRWLockShared(&g_live_lock);
+    const bool yes = g_player.iface && garage && g_player.car.garage == int32_t(garage);
+    ReleaseSRWLockShared(&g_live_lock);
+    return yes;
 }
 
 // ---- 0.9.0: peça da oficina "Aderência dos pneus" (platform, API 11) ----
@@ -899,20 +1014,14 @@ DWORD WINAPI list_watcher(LPVOID) {
 void on_tire_stage(void*, uint32_t garage, int stage) {
     const int s = et::grip_stage(stage);
     if (g_grip_idx.exchange(s) != s) say("peça de aderência: garagem %u, %.1fx", garage, et::kGripChoices[s]);
-    AcquireSRWLockShared(&g_live_lock);
-    const bool same = g_live.p && garage && g_live.garage == int32_t(garage);
-    ReleaseSRWLockShared(&g_live_lock);
-    if (same) retune_live("oficina: aderência dos pneus");   // carro já montado: atualiza a tração dele
+    if (is_player_garage(garage)) retune_live("oficina: aderência dos pneus");   // carro já montado: atualiza a tração dele
 }
 
 // ---- 0.10.0: peça da oficina "Torque do motor" ----
 void on_torque_stage(void*, uint32_t garage, int stage) {
     const int s = et::torque_stage(stage);
     if (g_torque_idx.exchange(s) != s) say("peça de torque: garagem %u, %.1fx", garage, et::kTorqueChoices[s]);
-    AcquireSRWLockShared(&g_live_lock);
-    const bool same = g_live.p && garage && g_live.garage == int32_t(garage);
-    ReleaseSRWLockShared(&g_live_lock);
-    if (same) retune_live("oficina: torque do motor");
+    if (is_player_garage(garage)) retune_live("oficina: torque do motor");
 }
 
 void register_torque_part() {
@@ -1059,6 +1168,7 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
     g_ini = api->azimuth_dir;
     g_ini += L"\\fh3-mods\\EnhancedTuning.ini";
     load_settings();
+    drop_old_settings();
     save_settings();
     add_rows();
     register_tire_part();
@@ -1069,8 +1179,6 @@ FH3MOD_EXPORT int fh3mod_init(const FH3ModApi* api) {
 
     g_stop   = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_thread = CreateThread(nullptr, 0, install, nullptr, 0, nullptr);
-    g_job_event  = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_job_thread = CreateThread(nullptr, 0, copy_worker, nullptr, 0, nullptr);
     {
         wchar_t me[MAX_PATH] = {};
         HMODULE self = nullptr;
@@ -1101,12 +1209,6 @@ FH3MOD_EXPORT void fh3mod_shutdown(void) {
         CloseHandle(g_list_thread);
         g_list_thread = nullptr;
     }
-    if (g_job_thread) {
-        WaitForSingleObject(g_job_thread, 10000);
-        CloseHandle(g_job_thread);
-        g_job_thread = nullptr;
-    }
-    if (g_job_event) { CloseHandle(g_job_event); g_job_event = nullptr; }
     if (g_stop) { CloseHandle(g_stop); g_stop = nullptr; }
 }
 

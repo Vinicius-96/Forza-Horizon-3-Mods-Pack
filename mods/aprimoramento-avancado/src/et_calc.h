@@ -17,6 +17,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 
 namespace et {
 
@@ -70,6 +71,73 @@ inline const char* apply(Spec& s, float torque, float grip) {
     s.front_long *= long_scale(grip);
     s.rear_long *= long_scale(grip);
     return nullptr;
+}
+
+// Marca do carro do jogador (0.8.1): sobe 1 ulp (1 em 10 milhões) cada valor, para as cópias dele na memória não se
+// confundirem com um carro da IA do mesmo modelo nem com outros números do jogo. 0.12.1: marca sempre; até a 0.12.0 só
+// marcava o valor igual ao de fábrica, e com grip de 2x ou mais a tração ficava em 2,0 / 2,0 exatos.
+inline void mark(Spec& s) {
+    for (float* v : {&s.torque, &s.front_long, &s.rear_long}) *v = std::nextafter(*v, 1e30f);
+}
+inline bool same(const Spec& a, const Spec& b) { return a.torque == b.torque && a.front_long == b.front_long && a.rear_long == b.rear_long; }
+
+// ---- 0.12.2: torque e tração no carro que já está na pista ------------------------------------------------------
+// A dinâmica do carro (CCarDynamics) guarda uma cópia direta desses valores, feita quando o carro é montado, e a física lê
+// essa cópia a cada tick. Trocar a cópia vale no tick seguinte, igual a ter montado o carro com o outro valor:
+//   - torque: spec+0x15C -> dinâmica+0x1198 (game+0x1D66311; lido em game+0x1D27B0C, a saída do motor);
+//   - tração: spec+0x5C0 (frente) e +0x5C8 (trás) -> +0xC4 de cada roda (game+0x1D6A5EF; lido em game+0x1D7BAF3). As rodas
+//     ficam a cada 0x1490 bytes a partir de dinâmica+0x2010: 0 e 1 na frente, 2 e 3 atrás.
+constexpr int kDynTorque = 0x1198;
+constexpr int kDynLong[4] = {0x20D4, 0x3564, 0x49F4, 0x5E84};
+static_assert(kDynLong[3] == 0x2010 + 3 * 0x1490 + 0xC4);
+
+// Id do Data_Car (modelo * 1000 + variante) ou só o modelo -> modelo (a mesma conta da plataforma).
+inline int car_model(int id) { return id >= 100000 ? id / 1000 : id; }
+
+// Carros do jogador montados nesta sessão, com os valores de fábrica e os que o mod escreveu. A marca (et::mark) separa o
+// carro do jogador de um emprestado ou da IA do mesmo modelo, que tem a fábrica exata.
+struct BuiltCar { int model = 0; int32_t garage = 0; Spec stock{}, written{}; };
+struct BuiltCars {
+    static constexpr int kMax = 64;
+    BuiltCar car[kMax];
+    int count = 0, next = 0;   // anel: o mais novo é o anterior a next
+
+    void add(const BuiltCar& b) {
+        for (int i = 0; i < count; ++i)
+            if (car[i].model == b.model && car[i].garage == b.garage && same(car[i].written, b.written) && same(car[i].stock, b.stock)) {
+                const BuiltCar keep = car[i];   // já está: passa a ser o mais novo (troca de lugar com o mais novo de agora)
+                const int newest = (next + kMax - 1) % kMax;
+                car[i] = car[newest]; car[newest] = keep;
+                return;
+            }
+        car[next] = b;
+        next = (next + 1) % kMax;
+        if (count < kMax) ++count;
+    }
+    // Do mais novo para o mais antigo. torque = false: só a tração (o torque da dinâmica pode estar multiplicado pelo nitro).
+    const BuiltCar* find(int model, const Spec& live, bool torque) const {
+        for (int k = 1; k <= count; ++k) {
+            const BuiltCar& b = car[(next + kMax - k) % kMax];
+            if (b.model == model && b.written.front_long == live.front_long && b.written.rear_long == live.rear_long &&
+                (!torque || b.written.torque == live.torque)) return &b;
+        }
+        return nullptr;
+    }
+};
+
+// O jogo copiou de novo os valores da montagem por cima dos do momento? (mod desligado e o torque da montagem voltou)
+inline bool built_again(const Spec& live, const Spec& built, const Spec& want) {
+    return (live.torque == built.torque && built.torque != want.torque) ||
+           (live.front_long == built.front_long && built.front_long != want.front_long) ||
+           (live.rear_long == built.rear_long && built.rear_long != want.rear_long);
+}
+
+// Troca um valor da dinâmica. Escreve o valor sem o nitro: o NitroSystem II, quando está aceso, vê que o valor mudou, passa a
+// usar este como base e multiplica de novo no tick seguinte. false = o que está lá não parece uma escala: não mexe.
+inline bool set_live(float& field, float want) {
+    if (!finite_in(field, 0.05f, 30.0f) || !finite_in(want, 0.05f, 30.0f)) return false;
+    if (field != want) field = want;
+    return true;
 }
 
 // ---- grip na física --------------------------------------------------------------------------------------------
@@ -144,14 +212,12 @@ constexpr double kRampMin  = 0.12;   // s
 
 struct AirDetector {
     bool have = false, air = false;
-    float last = 0.0f;
     double last_t = 0.0, land_t = -1e9;
     double air_start = 0.0, hold = kLandHold, ramp = kLandRamp;   // 0.5.8: rampa do último pouso
     double win_t = 0.0; float win_vy = 0.0f; double fall_since = -1.0;
     float low = 0.0f; double low_t = 0.0;
     // diagnóstico (zerado por quem lê)
     float diag_min_a = 0.0f, diag_max_jump = 0.0f; int diag_landings = 0, diag_air = 0;
-    float rate = 0.0f;   // não usado desde 0.5.4
     float load = 1.0f;   // 0..1: carga dos pneus (0.5.6)
 
     void reset() { *this = AirDetector{}; }
@@ -180,11 +246,11 @@ struct AirDetector {
     float update(float vy, double now) {
         if (!std::isfinite(vy)) return factor(now);
         if (!have || now - last_t > 0.25) {   // começo, pausa, menu: recomeça
-            have = true; last = vy; last_t = now; win_t = now; win_vy = vy; low = vy; low_t = now; fall_since = -1.0;
+            have = true; last_t = now; win_t = now; win_vy = vy; low = vy; low_t = now; fall_since = -1.0;
             air = false; load = 1.0f;
             return factor(now);
         }
-        last = vy; last_t = now;
+        last_t = now;
 
         if (vy < low || now - low_t > kImpactWindow) { low = vy; low_t = now; }
         const float jump = vy - low;
@@ -220,26 +286,28 @@ struct AirDetector {
 // O detector acima adivinha "no ar" pela aceleração vertical do CG. Em alta velocidade, passar por uma lombada faz o
 // carro "cair" junto com o terreno com os pneus no chão: no log de 20/12 08:18 eram até 1-2 s "no ar" e 4-7 "pousos" a
 // cada 10 s, cada um cortando e devolvendo o grip extra (carro saía de controle). A 0.6.0 conta as rodas no chão: a
-// rotina de atrito do pneu (game+0x1D23DD3, RSI = CCarDynamics do carro) roda uma vez por roda em contato a cada tick
 // rotina de atrito do pneu (game+0x1D23DD3, RSI = CCarDynamics do carro) roda uma vez por roda em contato a cada passo
 // da física (FH3 Enhanced Physics, 18/12: ~1.440/s com 4 rodas, caindo quando as rodas saíam do chão).
 // 0.6.1: no jogo (log de 20/12 09:04) as chamadas chegam em RAJADAS: ~26 de uma vez em 1 tick a cada ~7 ticks do
 // callback (~58 vezes/s, uma por quadro), com 86% dos ticks sem nenhuma. Por isso conta por rajada:
-//   - rodas = contatos da rajada / ticks desde a rajada anterior (4 rodas = ~4);
+//   - rodas = contatos da rajada / tempo desde a rajada anterior (4 rodas = ~1.440 por segundo);
 //   - sem roda = nenhuma rajada por kAirGap x o intervalo normal (aprendido; mínimo kAirTicks ticks);
 //   - 0.6.2: sem roda por menos de kHopKeep (pulinho): grip inteiro, segurando a trajetória de antes; mais: no ar, 0;
 //   - qualquer roda no chão: grip inteiro (0.6.1 dava metade com 1 roda: instável nos solavancos);
 //   - pouso: volta em kShortLandRamp (pulo curto) ou kLongLandRamp (salto), sem tempo em 0.
-// O sinal só é usado depois de validado numa janela de kValidTicks ticks: média de 3 a 5 contatos por tick, rajadas a
+// O sinal só é usado depois de validado numa janela de kValidTime s: de kRateLo a kRateHi contatos por segundo, rajadas a
 // cada kMaxPeriod ticks ou menos e nenhum buraco maior que 3x o intervalo médio. Senão continua o AirDetector.
+// 0.12.1: a conta era por tick (3 a 5). O fim do tick do hook próprio roda 210 a 420 vezes por segundo, conforme o fps, e não
+// 360: com as 4 rodas no chão davam 5,3 a 6,8 contatos por tick e o sinal bom era recusado por 30 a 80 s (log de 25/12
+// 20:22). Por segundo não depende do fps: 1.430 a 1.610 nos logs dirigindo.
 constexpr int    kAirTicks      = 3;
-constexpr int    kValidTicks    = 360;
+constexpr double kValidTime     = 0.99;   // s
+constexpr double kWheelRate     = 360.0;  // contatos por segundo de uma roda no chão
+constexpr double kRateLo        = 3.0 * kWheelRate, kRateHi = 5.0 * kWheelRate;
 constexpr float  kAirGap        = 2.5f;
 constexpr float  kMaxPeriod     = 20.0f;  // ticks entre rajadas (~50 ms)
 constexpr double kShortLandRamp = 0.05;   // s
 constexpr double kLongLandRamp  = 0.15;   // s
-constexpr float  kContactFall   = 0.02f;  // s: grip some rápido quando as rodas saem
-constexpr float  kContactRise   = 0.04f;  // s
 // 0.6.2: pulinho (rodas fora do chão por menos que isto) não corta o grip: o usuário quer os pneus grudados mesmo nos
 // solavancos. Só um salto de verdade (mais que isto sem roda) desliga o grip extra no ar.
 constexpr double kHopKeep       = 0.12;   // s
@@ -249,10 +317,9 @@ struct ContactTracker {
     int zero_run = 0, since_burst = 0;   // ticks sem contato seguidos; ticks desde a rajada anterior
     float period = 0.0f;                 // intervalo normal entre rajadas (ticks), média móvel
     float wheels = 4.0f;                 // rodas no chão na última rajada
-    float frac = 1.0f;
     double t = 0.0, contact_t = 0.0, land_t = -1e9, ramp = kShortLandRamp;   // t = tempo da física (soma dos dt)
-    int win_ticks = 0, win_bursts = 0, win_max_gap = 0; uint32_t win_events = 0;
-    float last_mean = 0.0f, last_period = 0.0f;   // última janela de validação (para o log)
+    int win_ticks = 0, win_bursts = 0, win_max_gap = 0; uint32_t win_events = 0; double win_time = 0.0;
+    float last_rate = 0.0f, last_period = 0.0f;   // última janela de validação (para o log)
     int last_max_gap = 0;
     int diag_landings = 0, diag_air = 0, diag_hops = 0;
 
@@ -266,8 +333,7 @@ struct ContactTracker {
     float factor() const {
         if (air) return 0.0f;
         const double since = t - land_t;
-        const float r = since >= ramp ? 1.0f : static_cast<float>(since / ramp);
-        return frac * r;
+        return since >= ramp ? 1.0f : static_cast<float>(since / ramp);
     }
 
     // n: quantas vezes a rotina de atrito rodou para este carro desde o tick anterior; dt: passo da física (s).
@@ -277,16 +343,16 @@ struct ContactTracker {
         t += dt;
         ++since_burst;
         if (!valid) {
-            ++win_ticks; win_events += n;
+            ++win_ticks; win_events += n; win_time += dt;
             if (n) ++win_bursts; else if (zero_run + 1 > win_max_gap) win_max_gap = zero_run + 1;
-            if (win_ticks >= kValidTicks) {
-                last_mean = float(win_events) / float(win_ticks);
+            if (win_time >= kValidTime) {
+                last_rate = float(win_events / win_time);
                 last_period = win_bursts ? float(win_ticks) / float(win_bursts) : 1e9f;
                 last_max_gap = win_max_gap;
-                valid = last_mean >= 3.0f && last_mean <= 5.0f && last_period <= kMaxPeriod &&
+                valid = last_rate >= kRateLo && last_rate <= kRateHi && last_period <= kMaxPeriod &&
                         float(win_max_gap) <= 3.0f * last_period;
                 if (valid) period = last_period;
-                win_ticks = win_bursts = win_max_gap = 0; win_events = 0;
+                win_ticks = win_bursts = win_max_gap = 0; win_events = 0; win_time = 0.0;
             }
         }
         if (n == 0) {
@@ -295,23 +361,17 @@ struct ContactTracker {
             if (hop && t - contact_t >= kHopKeep) { hop = false; air = true; ++diag_air; }
         } else {
             const float gap = float(since_burst);
-            const bool landed = air;
             hop = false;
             if (air) {
                 ramp = (t - contact_t) < kShortAir ? kShortLandRamp : kLongLandRamp;
-                land_t = t; air = false; ++diag_landings;
-            } else if (valid && gap <= 3.0f * period) {
-                period += (gap - period) * 0.05f;   // acompanha o fps; buracos (saltos) não entram
+                land_t = t; air = false; ++diag_landings;   // a rajada do pouso não cobre o quadro todo: não conta rodas
+            } else {
+                if (valid && gap <= 3.0f * period) period += (gap - period) * 0.05f;   // acompanha o fps; buracos (saltos) não entram
+                wheels = float(n / ((t - contact_t) * kWheelRate));
             }
-            // no pouso a rajada só cobre o fim do quadro: divide pelo intervalo normal, não pelo tempo no ar
-            wheels = float(n) / (landed && period > 1.0f ? period : gap);
             since_burst = 0; zero_run = 0; contact_t = t;
         }
-        // 0.6.2: 1 roda no chão já vale o grip inteiro (na 0.6.1 era metade: instável nos solavancos)
-        const float target = 1.0f;
-        const float tau = target < frac ? kContactFall : kContactRise;
-        frac += (target - frac) * static_cast<float>(1.0 - std::exp(-double(dt) / tau));
-        return factor();
+        return factor();   // 0.6.2: 1 roda no chão já vale o grip inteiro (na 0.6.1 era metade: instável nos solavancos)
     }
 };
 

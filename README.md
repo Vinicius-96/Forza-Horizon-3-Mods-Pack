@@ -21,7 +21,7 @@
 | Mod | Arquivo | Versão | O que faz | Licença |
 |---|---|---|---|---|
 | [**Dev Menu**](#1-dev-menu) | `DesbloqueioMenus.dll` | 1.28.2 | libera menus e a Golias, Golias no asfalto, mapa e minimapa melhores, clima, horário, tráfego e árvores quebráveis | GPL-3.0 |
-| [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.0 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
+| [**Aprimoramento Avançado**](#2-aprimoramento-avançado-enhanced-tuning) | `EnhancedTuning.dll` | 0.12.2 | peças novas na oficina: torque, aderência dos pneus e aerodinâmica ativa | GPL-3.0 |
 | [**FH3 Mod Platform corrigido**](#3-fh3-mod-platform--versão-corrigida) | `DINPUT8.dll` | 1.5.2 | o carregador de mods, com oito correções | MIT |
 | [**Sistema Nitro**](#4-sistema-nitro-nitrosystem-ii-modificado) | `NitroSystemII.dll` | 1.1.0-rc3 | nitro comprado na oficina, com tanque, chamas e medidor no velocímetro (versão modificada do NitroSystem II) | MIT |
 
@@ -176,7 +176,7 @@ https://github.com/user-attachments/assets/6c19ab58-0a84-414d-bd71-630b42601353
 
 
 - **Arquivo:** `EnhancedTuning.dll`
-- **Versão:** 0.12.0
+- **Versão:** 0.12.2
 - **Linguagem:** C++20, com scripts em Perl.
 - **Licença:** GPL-3.0.
 - **Desenvolvimento:** Claude Code, com base no
@@ -202,10 +202,21 @@ Adiciona três novas peças à Oficina de Aprimoramentos:
 
 Os aprimoramentos são aplicados individualmente ao veículo em que as peças forem instaladas.
 
+**Novidades da 0.12.2:**
+
+- Ligar ou desligar o mod muda o torque do motor na hora, junto com a aderência e a aerodinâmica.
+- Na Oficina, a velocidade final é a da peça em destaque: pare 1 segundo no torque de 1,5x ou 2x para ver o valor.
+- Correções de estabilidade e menos uso de memória e de processador. A lista completa está no
+  [`CHANGELOG.md`](mods/aprimoramento-avancado/CHANGELOG.md).
+
+> [!NOTE]
+> **Atualização futura:** está prevista uma atualização para a **Aderência dos pneus** e a **Aerodinâmica ativa**. Ainda
+> não há data.
+
 **Como utilizar:**
 
 Compre e instale as peças na Oficina de Aprimoramentos. O mod pode ser ativado ou desativado pelo menu MODS ou pela
-tecla F7.
+tecla F7, com efeito imediato.
 
 **Instalação:**
 
@@ -343,8 +354,8 @@ O jeito mais simples, no Windows e sem instalar nada, é usar os scripts da past
 As DLLs saem em `build-infra\saida`. O GitHub faz o mesmo a cada mudança no código. Os detalhes estão em
 [`BUILD_AND_SIGNING.md`](BUILD_AND_SIGNING.md).
 
-> As DLLs do Aprimoramento Avançado e do Sistema Nitro em `pronto-para-usar` foram geradas antes desses scripts. Por isso o SHA-256
-> delas é diferente do que você obtém ao compilar.
+> A DLL do Sistema Nitro em `pronto-para-usar` foi gerada antes desses scripts. Por isso o SHA-256 dela é diferente do que
+> você obtém ao compilar.
 
 Também dá para compilar um mod de cada vez, à mão. Cada mod tem o seu `CMakeLists.txt`, menos o Sistema Nitro. Os mods foram compilados com **llvm-mingw** (clang, x86_64) e **CMake**:
 

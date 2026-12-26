@@ -5,7 +5,7 @@ Port do [FH2-EnhancedTuning](https://github.com/Pantsedit/FH2-EnhancedTuning) (d
 [FH3 Mod Platform](https://github.com/Levilente/FH3_ModPlatform). Na tela aparece como **Aprimoramento Avançado**.
 O arquivo continua `EnhancedTuning.dll`.
 
-- **Versão:** 0.12.0
+- **Versão:** 0.12.2
 - **Licença:** GPL-3.0, como o original (trabalho derivado). Os cabeçalhos `include/fh3mod.h` e `include/fh3game.h` são do
   FH3 Mod Platform, sob MIT (`include/LICENSE-FH3ModPlatform-MIT.txt`).
 - **Linguagem:** C++20, compilado com llvm-mingw e CMake. Scripts de pesquisa em Perl (`tools/`).
@@ -27,7 +27,10 @@ custa 10.000 CR.
 
 - Só o carro do jogador muda. A IA (mesmo do mesmo modelo) e os carros emprestados ou de exibição ficam de fábrica.
 - Os valores nunca se acumulam: o jogo relê o carro a cada montagem, e o mod multiplica por cima do valor de fábrica.
-- A tela de tunagem mostra a velocidade final, a aceleração e a frenagem já com as peças.
+- A tela de tunagem mostra a velocidade final, a aceleração e a frenagem já com as peças. Na lista de peças da oficina, os
+  números são os da peça em destaque: pare 1 segundo no Torque nível 1 ou 2 para ver a velocidade final com ele. PI, classe
+  e as barras de desempenho continuam de fábrica. Se o carro já chega ao limite de giro na última marcha, mais torque não
+  aumenta a velocidade final: alongue a relação final na tunagem.
 - **Funciona sozinho.** Desde a 0.12.0 não precisa do Sistema Nitro; com ele instalado, os dois convivem.
 
 ## Como usar
@@ -35,7 +38,7 @@ custa 10.000 CR.
 1. Na **Oficina de Aprimoramentos**, compre a peça para o carro.
 2. A peça passa a valer quando o carro é montado: troque de carro, entre na garagem ou comece um evento.
 3. Em **Início > MODS > Aprimoramento Avançado**:
-   - **Ativado:** liga e desliga o mod;
+   - **Ativado:** liga e desliga o mod na hora, com o carro na pista;
    - **Registro de diagnóstico:** escreve no `platform.log` os valores aplicados;
    - atalho para ligar e desligar (padrão **F7**; dá para trocar a tecla ou usar um botão do controle).
 
@@ -44,7 +47,8 @@ custa 10.000 CR.
 1. Feche o jogo.
 2. Instale o **FH3 Mod Platform** (`DINPUT8.dll` ao lado do `azimuth.exe`).
 3. Copie `EnhancedTuning.dll` para a pasta `fh3-mods`, ao lado do `azimuth.exe`.
-4. Abra o jogo. No `fh3-mods\platform.log` deve aparecer a linha `[Enhanced Tuning] pronto: ...`.
+4. Abra o jogo. No `fh3-mods\platform.log` deve aparecer `Aprimoramento Avançado 0.12.2: torque, aderência e aerodinâmica
+   pela oficina, ATIVADO`.
 
 **Desinstalação:** feche o jogo e apague `fh3-mods\EnhancedTuning.dll` e `fh3-mods\EnhancedTuning.ini`. As peças
 compradas deixam de ter efeito, e o carro volta a ser de fábrica. **Faça backup do save antes de usar qualquer mod.**
@@ -72,8 +76,12 @@ build\test_calc.exe
 
 - `docs/port-map.md`: como cada recurso do FH2 foi achado no FH3 (endereços e método). A pasta `research/` citada lá tinha
   cópias do executável e do banco do jogo, usadas na análise, e **não** faz parte deste repositório.
-- `docs/stability.md`: os cálculos de estabilidade usados nas primeiras versões.
+- `docs/stability.md`: por que o carro não capota com a aderência extra.
 - `CHANGELOG.md`: histórico das versões.
+
+## Atualização futura
+
+Está prevista uma atualização para a **Aderência dos pneus** e a **Aerodinâmica Ativa**. Ainda não há data.
 
 ## Créditos e licença
 

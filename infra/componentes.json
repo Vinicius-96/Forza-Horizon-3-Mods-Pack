@@ -72,8 +72,8 @@
    "fonte": "mods/aprimoramento-avancado",
    "alvo": "all",
    "saida": "EnhancedTuning.dll",
-   "versao": "0.12.0",
-   "api_minima": 13,
+   "versao": "0.12.2",
+   "api_minima": 17,
    "depende": [
     "mod-platform"
    ],

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(fh3_enhanced_tuning VERSION 0.12.0 LANGUAGES CXX RC)
+project(fh3_enhanced_tuning VERSION 0.12.2 LANGUAGES CXX RC)
 include(cmake/versao_mod.cmake)
 
 # Enhanced Tuning para FH3: compila com llvm-mingw (x86_64-w64-mingw32-clang++), igual ao FH3 Mod Platform.
@@ -18,7 +18,7 @@ target_compile_definitions(enhanced_tuning PRIVATE
     ET_VERSION="${PROJECT_VERSION}"
     FH3MOD_PLATFORM_VERSION="${FH3_PLATFORM_VERSION}"
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-# -fms-extensions: __try/__except nas leituras da memória do jogo.
+# Memória do jogo: lida e escrita por ReadProcessMemory/WriteProcessMemory (__try/__except não pega nada neste compilador).
 target_compile_options(enhanced_tuning PRIVATE -Wall -Wextra -fms-extensions -fno-exceptions "$<$<CONFIG:Release>:-O2>")
 target_link_options(enhanced_tuning PRIVATE -static "$<$<CONFIG:Release>:-s>")
 set_target_properties(enhanced_tuning PROPERTIES OUTPUT_NAME EnhancedTuning PREFIX "")

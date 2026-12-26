@@ -1,21 +1,50 @@
 # Changelog
 
+## 0.12.2 (25/12/2026), torque na hora
+
+- Desligar ou ligar o mod (F7, página MODS ou lista de mods instalados) troca o torque do motor e a tração no mesmo instante,
+  como já acontecia com a aderência e a aerodinâmica. O mod escreve direto nos valores que a física lê a cada tick. Antes
+  procurava cópias na memória do jogo, demorava cerca de 20 s e podia não achar nenhuma: o torque continuava ligado.
+- Trocar a peça de torque ou de pneu do carro que está na pista também vale na hora.
+- Velocidade final na oficina: na 0.12.1 o mod marcava a tela errada, e parado no Torque 1,5x ou 2x ainda valia a peça
+  instalada. Agora marca a lista de peças da oficina.
+- A força da aderência, da aerodinâmica e do torque não mudou.
+
+## 0.12.1 (25/12/2026), correções da revisão do código
+
+Velocidade final na oficina:
+
+- Parado numa peça da lista (Torque 1,5x ou 2x, Pneu Horizon), a velocidade final e a aceleração são as daquela peça. Antes
+  saíam com a peça antiga: o jogo faz o teste 1 s depois de o cursor parar, e a plataforma só informava a peça em destaque
+  nos primeiros 300 ms.
+
+Correções:
+
+1. A busca na memória do jogo exige os três valores do carro (torque e as duas trações), sempre com a marca do mod, e confere
+   de novo antes de escrever. Antes bastavam as duas trações, que podiam ser 2,0 e 2,0 exatos.
+2. Ao trocar de carro, os valores vêm das peças daquele carro, e não do último aviso recebido.
+3. A busca para quando o jogo monta o carro de novo.
+4. Com o sinal das rodas conferido, a detecção antiga não corta mais a aderência extra com as rodas no chão.
+5. O sinal das rodas é conferido por contatos por segundo, e não por tick: deve valer em cerca de 1 s, em vez de 30 a 80 s.
+6. Sem o Sistema Nitro, a aderência e a aerodinâmica seguem no último carro quando o velocímetro some da tela.
+7. Se o torque não puder ser instalado na pista, a tela de tunagem também não o mostra.
+8. Sem mudança de valores, a memória não é lida (eram 6,6 GB e 22 s por vez).
+9. As contas de diagnóstico só rodam com o registro ligado.
+10. O `.ini` só grava o que mudou, e a lista de mods só é lida quando o arquivo muda.
+
+A força da aderência, da aerodinâmica e do torque não mudou.
+
 ## 0.12.0 (22/12/2026), independente do Sistema Nitro
 
-- A aderência extra e a Aerodinâmica Ativa funcionam sem o Sistema Nitro.
-  - Antes, elas rodavam no tick do nitro.
-  - Agora o mod tem o próprio tick: um gancho no fim do tick da dinâmica do carro, o mesmo ponto que o nitro usa. Com o
-    nitro instalado, o tick roda uma vez só.
-- O carro do jogador vem do velocímetro do HUD (um gancho próprio).
+- A aderência extra e a Aerodinâmica Ativa funcionam sem o Sistema Nitro: o mod tem o próprio gancho no fim do tick do carro e
+  sabe qual é o carro do jogador pelo velocímetro.
 - O eixo vertical e o contato com o chão são aprendidos pelo próprio mod.
 - Se os ganchos próprios não instalarem, o mod volta a usar o nitro, como na 0.11.x.
 
-## 0.11.5 (22/12/2026), correções
+## 0.11.5 (22/12/2026), memória do jogo
 
-- A busca das cópias do spec do carro lê a memória em blocos de 64 KB pelo sistema (ReadProcessMemory) e escreve por
-  WriteProcessMemory.
-  - Pula o próprio buffer e para quando o jogo fecha.
-  - Uma página inválida não fecha mais o jogo.
+- A memória do jogo é lida e escrita pelo sistema (`ReadProcessMemory` e `WriteProcessMemory`): um endereço que o jogo já
+  liberou não fecha mais o jogo.
 
 ## 0.11.4 (21/12/2026)
 
@@ -48,6 +77,12 @@
 
 - Torque: 1x ou 1,5x (2x removido).
 - O grip saiu da tunagem e virou a peça **Aderência dos pneus** na oficina (Pneus e rodas), por carro: 1,5x, 2x, 2,5x ou 3x.
+
+## 0.8.0 a 0.8.2 (20/12/2026), ligar e desligar na hora
+
+- 0.8.0: "Ativado" passa para a página MODS, e o mod guarda os valores do carro montado para trocá-los na hora.
+- 0.8.1: o jogo usa uma cópia desses valores, então o mod procura a cópia na memória e a troca também.
+- 0.8.2: desligar o mod na lista "Mods instalados" vale na hora, sem reiniciar o jogo.
 
 ## 0.7.0 (20/12/2026), cola na pista
 
